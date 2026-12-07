@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>敬鵬工業 尾牙報到</title>
+<style>
+  :root {
+    --navy: #0a2540;
+    --navy-light: #133a5c;
+    --red: #c8102e;
+    --gold: #c9a227;
+    --card: #ffffff;
+    --muted: #5a6a7a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+    background: linear-gradient(160deg, var(--navy) 0%, #0d3a5c 50%, #0a2540 100%);
+    min-height: 100vh;
+    padding: 20px 12px 40px;
+  }
+  .container { max-width: 480px; margin: 0 auto; }
+  .header { text-align: center; color: white; margin-bottom: 20px; }
+  .logo { font-size: 42px; font-weight: 700; letter-spacing: 4px; margin-bottom: 4px; }
+  .logo-en { font-size: 14px; letter-spacing: 3px; opacity: 0.85; }
+  .event-title { margin-top: 10px; font-size: 18px; font-weight: 600; color: var(--gold); }
+  .card { background: var(--card); border-radius: 16px; padding: 24px 20px; box-shadow: 0 8px 32px rgba(0,0,0,0.18); }
+  h2 { font-size: 20px; color: var(--navy); margin-bottom: 6px; text-align: center; }
+  .subtitle { text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+  .stats {
+    display: flex; justify-content: space-around; background: #f0f4f8; border-radius: 10px; padding: 12px; margin-bottom: 18px;
+  }
+  .stat-item { text-align: center; }
+  .stat-num { font-size: 22px; font-weight: 700; color: var(--navy); }
+  .stat-label { font-size: 12px; color: var(--muted); }
+  label { display: block; font-size: 14px; font-weight: 600; color: var(--navy); margin-bottom: 6px; margin-top: 12px; }
+  input {
+    width: 100%; padding: 14px 16px; border: 2px solid #e0e4e8; border-radius: 10px; font-size: 16px; outline: none;
+  }
+  input:focus { border-color: var(--navy-light); }
+  button {
+    width: 100%; margin-top: 16px; padding: 16px; background: var(--red); color: white; border: none; border-radius: 10px;
+    font-size: 17px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #a50d26; }
+  button:disabled { background: #ccc; cursor: not-allowed; }
+  .result { margin-top: 16px; padding: 14px; border-radius: 12px; display: none; }
+  .result.success { background: #e8f5e9; color: #1b5e20; display: block; }
+  .result.error { background: #ffebee; color: #b71c1c; display: block; }
+  .result.info { background: #e3f2fd; color: #0d47a1; display: block; }
+  .seniority { margin-top: 8px; font-size: 14px; padding: 8px 12px; background: #fff8e1; border-radius: 8px; color: #795548; }
+  .nav { text-align: center; margin-top: 16px; }
+  .nav a { color: var(--gold); text-decoration: none; font-size: 15px; }
+  .footer { text-align: center; color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 20px; }
+  .loading { text-align: center; color: var(--muted); margin-top: 10px; display: none; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div class="logo">敬鵬</div>
+    <div class="logo-en">CHIN-POON INDUSTRIAL</div>
+    <div class="event-title">2026 尾牙晚會</div>
+  </div>
+
+  <div class="card">
+    <h2>現場報到</h2>
+    <p class="subtitle">請輸入工號與生日完成報到</p>
+
+    <div class="stats">
+      <div class="stat-item">
+        <div class="stat-num" id="checkedCount">-</div>
+        <div class="stat-label">已報到</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num" id="totalCount">-</div>
+        <div class="stat-label">總人數</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num" id="rate">-</div>
+        <div class="stat-label">報到率</div>
+      </div>
+    </div>
+
+    <label for="empId">工號</label>
+    <input type="text" id="empId" placeholder="請輸入工號" autocomplete="off">
+
+    <label for="birthday">生日（月日，例：0315 或 315）</label>
+    <input type="text" id="birthday" placeholder="例：0315" maxlength="4" autocomplete="off">
+
+    <button id="btn" onclick="checkIn()">確認報到</button>
+    <div class="loading" id="loading">處理中...</div>
+
+    <div id="result" class="result"></div>
+
+    <div class="nav">
+      <a href="query.html">查詢中獎結果 →</a>
+    </div>
+  </div>
+
+  <div class="footer">敬鵬工業股份有限公司｜已連接 Google Sheets</div>
+</div>
+
+<script>
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxJNSWXXVa4F_CnzthLten1-zJ1XWyozOOxQhNzO65end5JDQ_B5qUjpq8GfcspJCU/exec";
+
+async function loadStats() {
+  try {
+    const res = await fetch(SCRIPT_URL + "?action=stats");
+    const data = await res.json();
+    document.getElementById("totalCount").textContent = data.total || 0;
+    document.getElementById("checkedCount").textContent = data.checked || 0;
+    document.getElementById("rate").textContent = (data.rate || 0) + "%";
+  } catch (e) {
+    console.error(e);
+  }
+}
+loadStats();
+
+async function checkIn() {
+  const empId = document.getElementById("empId").value.trim();
+  const birthday = document.getElementById("birthday").value.trim();
+  const resultDiv = document.getElementById("result");
+  const btn = document.getElementById("btn");
+  const loading = document.getElementById("loading");
+
+  if (!empId || !birthday) {
+    resultDiv.className = "result error";
+    resultDiv.innerHTML = "請輸入工號與生日";
+    return;
+  }
+
+  btn.disabled = true;
+  loading.style.display = "block";
+  resultDiv.style.display = "none";
+
+  try {
+    const url = `${SCRIPT_URL}?action=checkin&empId=${encodeURIComponent(empId)}&birthday=${encodeURIComponent(birthday)}`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (!data.success) {
+      resultDiv.className = "result error";
+      resultDiv.innerHTML = data.message || "報到失敗";
+    } else if (data.already) {
+      resultDiv.className = "result info";
+      resultDiv.innerHTML = `您好，${data.name}！您已完成報到，請勿重複報到。<br>年資：${data.years || "-"} 年`;
+    } else {
+      const y = Number(data.years) || 0;
+      let note = "";
+      if (y >= 15) note = `<div class="seniority">✓ 符合最高資深獎項資格（年資 ${y} 年）</div>`;
+      else if (y >= 10) note = `<div class="seniority">✓ 符合資深獎項資格（年資 ${y} 年）</div>`;
+      else if (y >= 5) note = `<div class="seniority">年資 ${y} 年，部分資深獎項需滿 10 年</div>`;
+      else note = `<div class="seniority">年資 ${y} 年，可參加一般抽獎</div>`;
+
+      resultDiv.className = "result success";
+      resultDiv.innerHTML = `<strong>報到成功！</strong><br>${data.name}，歡迎參加 2026 敬鵬尾牙<br>${note}`;
+      loadStats();
+    }
+  } catch (e) {
+    resultDiv.className = "result error";
+    resultDiv.innerHTML = "連線失敗，請稍後再試";
+  }
+
+  btn.disabled = false;
+  loading.style.display = "none";
+}
+</script>
+</body>
+</html>
