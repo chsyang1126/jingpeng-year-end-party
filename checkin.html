@@ -39,6 +39,7 @@
     width: 100%; padding: 14px 16px; border: 2px solid #e0e4e8; border-radius: 10px; font-size: 16px; outline: none;
   }
   input:focus { border-color: var(--navy-light); }
+  input.missing { border-color: #d32f2f; background: #fff5f5; }
   button {
     width: 100%; margin-top: 16px; padding: 16px; background: var(--red); color: white; border: none; border-radius: 10px;
     font-size: 17px; font-weight: 600; cursor: pointer;
@@ -143,16 +144,19 @@ async function checkIn() {
   const btn = document.getElementById("btn");
   const loading = document.getElementById("loading");
 
-  if (!empId) {
+  // 檢查必填欄位，缺哪一欄就提示哪一欄並標紅
+  const missing = [];
+  const empEl = document.getElementById("empId");
+  const deptEl = document.getElementById("deptCode");
+  empEl.classList.toggle("missing", !empId);
+  deptEl.classList.toggle("missing", !deptCode);
+  if (!empId) missing.push("工號");
+  if (!deptCode) missing.push("部門代號");
+  if (missing.length) {
     resultDiv.className = "result error";
-    resultDiv.innerHTML = "請輸入工號";
+    resultDiv.innerHTML = "請輸入" + missing.join("與");
     resultDiv.style.display = "block";
-    return;
-  }
-  if (!deptCode) {
-    resultDiv.className = "result error";
-    resultDiv.innerHTML = "請輸入部門代號";
-    resultDiv.style.display = "block";
+    (!empId ? empEl : deptEl).focus();
     return;
   }
 
