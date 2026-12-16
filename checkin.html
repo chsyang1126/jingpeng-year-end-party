@@ -54,6 +54,11 @@
   .nav a { color: var(--gold); text-decoration: none; font-size: 15px; }
   .footer { text-align: center; color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 20px; }
   .loading { text-align: center; color: var(--muted); margin-top: 10px; display: none; }
+  .status-section { margin-top: 24px; padding-top: 20px; border-top: 2px dashed #e0e4e8; }
+  .status-section h3 { font-size: 18px; color: var(--navy); text-align: center; margin-bottom: 6px; }
+  button.status-btn { background: var(--navy); }
+  button.status-btn:hover { background: var(--navy-light); }
+  .result.pending { background: #fff8e1; color: #795548; display: block; }
 </style>
 </head>
 <body>
@@ -93,6 +98,16 @@
     <div class="loading" id="loading">處理中...</div>
 
     <div id="result" class="result"></div>
+
+    <div class="status-section">
+      <h3>查詢報到狀況</h3>
+      <p class="subtitle">輸入工號，查詢是否已報到成功</p>
+      <label for="statusEmpId">工號</label>
+      <input type="text" id="statusEmpId" placeholder="請輸入工號" autocomplete="off" autocapitalize="characters" onkeydown="if(event.key==='Enter')checkStatus()">
+      <button class="status-btn" id="statusBtn" onclick="checkStatus()">查詢報到狀況</button>
+      <div class="loading" id="statusLoading">查詢中...</div>
+      <div id="statusResult" class="result"></div>
+    </div>
 
     <div class="nav">
       <a href="query.html">查詢中獎結果 →</a>
@@ -181,6 +196,55 @@ async function checkIn() {
       resultDiv.innerHTML = `<strong>報到成功！</strong><br>${esc(data.name)}，歡迎參加 2026 敬鵬尾牙` + deptLine(data);
       bumpCount();
       loadStats();
+    }
+  } catch (e) {
+    resultDiv.className = "result error";
+    resultDiv.innerHTML = "連線失敗，請稍後再試";
+  }
+
+  btn.disabled = false;
+  loading.style.display = "none";
+  resultDiv.style.display = "block";
+}
+
+async function checkStatus() {
+  const el = document.getElementById("statusEmpId");
+  const empId = el.value.trim();
+  const resultDiv = document.getElementById("statusResult");
+  const btn = document.getElementById("statusBtn");
+  const loading = document.getElementById("statusLoading");
+
+  el.classList.toggle("missing", !empId);
+  if (!empId) {
+    resultDiv.className = "result error";
+    resultDiv.innerHTML = "請輸入工號";
+    resultDiv.style.display = "block";
+    el.focus();
+    return;
+  }
+
+  btn.disabled = true;
+  loading.style.display = "block";
+  resultDiv.style.display = "none";
+
+  try {
+    const url = SCRIPT_URL + "?action=checkStatus&empId=" + encodeURIComponent(empId) + "&t=" + Date.now();
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (!data.success) {
+      resultDiv.className = "result error";
+      resultDiv.innerHTML = esc(data.message || "查詢失敗");
+    } else {
+      const who = "姓名：" + esc(data.name) + deptLine(data);
+      if (data.checked) {
+        resultDiv.className = "result success";
+        resultDiv.innerHTML = "<strong>✅ 已報到成功</strong><br>" + who +
+          (data.checkTime ? "<br>報到時間：" + esc(data.checkTime) : "");
+      } else {
+        resultDiv.className = "result pending";
+        resultDiv.innerHTML = "<strong>尚未報到</strong><br>" + who;
+      }
     }
   } catch (e) {
     resultDiv.className = "result error";
