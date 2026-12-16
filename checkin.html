@@ -136,11 +136,13 @@ async function checkIn() {
   if (!empId) {
     resultDiv.className = "result error";
     resultDiv.innerHTML = "請輸入工號";
+    resultDiv.style.display = "block";
     return;
   }
   if (!deptCode) {
     resultDiv.className = "result error";
     resultDiv.innerHTML = "請輸入部門代號";
+    resultDiv.style.display = "block";
     return;
   }
 
@@ -171,6 +173,7 @@ async function checkIn() {
 
   btn.disabled = false;
   loading.style.display = "none";
+  resultDiv.style.display = "block";
 }
 </script>
 </body>
