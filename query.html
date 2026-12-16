@@ -41,6 +41,8 @@
   .prize-item { margin-top: 10px; padding: 10px 12px; background: white; border-radius: 8px; border-left: 4px solid var(--gold); }
   .prize-name { font-weight: 700; color: var(--navy); }
   .prize-note { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .who { font-size: 14px; margin-top: 4px; }
+  .nowin-title { font-size: 20px; font-weight: 700; }
   .nav { text-align: center; margin-top: 16px; }
   .nav a { color: var(--gold); text-decoration: none; font-size: 15px; }
   .footer { text-align: center; color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 20px; }
@@ -60,7 +62,7 @@
     <p class="subtitle">請輸入工號查詢抽獎結果</p>
 
     <label for="empId">工號</label>
-    <input type="text" id="empId" placeholder="請輸入工號" autocomplete="off">
+    <input type="text" id="empId" placeholder="請輸入工號" autocomplete="off" autocapitalize="characters" onkeydown="if(event.key==='Enter')queryPrize()">
 
     <button id="btn" onclick="queryPrize()">查詢中獎</button>
     <div class="loading" id="loading">查詢中...</div>
@@ -68,7 +70,7 @@
     <div id="result" class="result"></div>
 
     <div class="nav">
-      <a href="checkin.html">← 返回報到頁面</a>
+      <a href="index.html">← 回首頁</a>　<a href="checkin.html">現場報到 →</a>
     </div>
   </div>
 
@@ -77,6 +79,15 @@
 
 <script>
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxJNSWXXVa4F_CnzthLten1-zJ1XWyozOOxQhNzO65end5JDQ_B5qUjpq8GfcspJCU/exec";
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+}
+function whoLine(data) {
+  let s = `<div class="who">姓名：${esc(data.name)}`;
+  if (data.dept) s += `　部門：${esc(data.dept)}${data.deptCode ? "（" + esc(data.deptCode) + "）" : ""}`;
+  return s + "</div>";
+}
 
 async function queryPrize() {
   const empId = document.getElementById("empId").value.trim();
@@ -101,20 +112,20 @@ async function queryPrize() {
 
     if (!data.success) {
       resultDiv.className = "result error";
-      resultDiv.innerHTML = data.message || "查詢失敗";
+      resultDiv.innerHTML = esc(data.message || "查詢失敗");
     } else if (data.prizes && data.prizes.length > 0) {
-      let html = `<strong>${data.name}</strong>，恭喜您中獎！<br>`;
+      let html = `<strong>恭喜您中獎！</strong>` + whoLine(data);
       data.prizes.forEach(p => {
         html += `<div class="prize-item">
-          <div class="prize-name">${p.name}</div>
-          <div class="prize-note">${p.note || ""}</div>
+          <div class="prize-name">${esc(p.name)}</div>
+          ${p.note ? `<div class="prize-note">${esc(p.note)}</div>` : ""}
         </div>`;
       });
       resultDiv.className = "result win";
       resultDiv.innerHTML = html;
     } else {
       resultDiv.className = "result nowin";
-      resultDiv.innerHTML = `<strong>${data.name}</strong>，本次抽獎未中獎<br>感謝您的參與！`;
+      resultDiv.innerHTML = `<div class="nowin-title">未中獎</div>` + whoLine(data) + `<div class="who">感謝您的參與！</div>`;
     }
   } catch (e) {
     resultDiv.className = "result error";
