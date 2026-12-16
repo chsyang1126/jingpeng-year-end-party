@@ -118,6 +118,15 @@ async function loadStats() {
 loadStats();
 setInterval(loadStats, 15000);
 
+// 報到成功時先立即把畫面上的人數加一，再向後台確認最新數字
+function bumpCount() {
+  const c = document.getElementById("checkedCount");
+  const t = parseInt(document.getElementById("totalCount").textContent, 10);
+  const n = (parseInt(c.textContent, 10) || 0) + 1;
+  c.textContent = n;
+  if (t) document.getElementById("rate").textContent = (Math.round(n / t * 1000) / 10) + "%";
+}
+
 // 防止內容被當成 HTML
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"\u0026amp;","<":"\u0026lt;",">":"\u0026gt;","\"":"\u0026quot;","'":"&#39;"}[c]));
@@ -166,6 +175,7 @@ async function checkIn() {
     } else {
       resultDiv.className = "result success";
       resultDiv.innerHTML = `<strong>報到成功！</strong><br>${esc(data.name)}，歡迎參加 2026 敬鵬尾牙` + deptLine(data);
+      bumpCount();
       loadStats();
     }
   } catch (e) {
