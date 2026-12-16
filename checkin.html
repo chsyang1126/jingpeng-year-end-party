@@ -66,7 +66,7 @@
 
   <div class="card">
     <h2>現場報到</h2>
-    <p class="subtitle">請輸入工號與生日完成報到</p>
+    <p class="subtitle">請輸入工號完成報到（開放時段：當天 16:00 – 19:00）</p>
 
     <div class="stats">
       <div class="stat-item">
@@ -84,10 +84,7 @@
     </div>
 
     <label for="empId">工號</label>
-    <input type="text" id="empId" placeholder="請輸入工號" autocomplete="off">
-
-    <label for="birthday">生日（月日，例：0315 或 315）</label>
-    <input type="text" id="birthday" placeholder="例：0315" maxlength="4" autocomplete="off">
+    <input type="text" id="empId" placeholder="請輸入工號" autocomplete="off" autocapitalize="characters" onkeydown="if(event.key==='Enter')checkIn()">
 
     <button id="btn" onclick="checkIn()">確認報到</button>
     <div class="loading" id="loading">處理中...</div>
@@ -118,16 +115,24 @@ async function loadStats() {
 }
 loadStats();
 
+// 防止內容被當成 HTML
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+}
+function deptLine(data) {
+  if (!data.dept) return "";
+  return `<br>部門：${esc(data.dept)}${data.deptCode ? "（" + esc(data.deptCode) + "）" : ""}`;
+}
+
 async function checkIn() {
   const empId = document.getElementById("empId").value.trim();
-  const birthday = document.getElementById("birthday").value.trim();
   const resultDiv = document.getElementById("result");
   const btn = document.getElementById("btn");
   const loading = document.getElementById("loading");
 
-  if (!empId || !birthday) {
+  if (!empId) {
     resultDiv.className = "result error";
-    resultDiv.innerHTML = "請輸入工號與生日";
+    resultDiv.innerHTML = "請輸入工號";
     return;
   }
 
@@ -136,26 +141,19 @@ async function checkIn() {
   resultDiv.style.display = "none";
 
   try {
-    const url = `${SCRIPT_URL}?action=checkin&empId=${encodeURIComponent(empId)}&birthday=${encodeURIComponent(birthday)}`;
+    const url = `${SCRIPT_URL}?action=checkin&empId=${encodeURIComponent(empId)}`;
     const res = await fetch(url);
     const data = await res.json();
 
     if (!data.success) {
       resultDiv.className = "result error";
-      resultDiv.innerHTML = data.message || "報到失敗";
+      resultDiv.innerHTML = esc(data.message || "報到失敗");
     } else if (data.already) {
       resultDiv.className = "result info";
-      resultDiv.innerHTML = `您好，${data.name}！您已完成報到，請勿重複報到。<br>年資：${data.years || "-"} 年`;
+      resultDiv.innerHTML = `您好，${esc(data.name)}！您已完成報到，請勿重複報到。` + deptLine(data);
     } else {
-      const y = Number(data.years) || 0;
-      let note = "";
-      if (y >= 15) note = `<div class="seniority">✓ 符合最高資深獎項資格（年資 ${y} 年）</div>`;
-      else if (y >= 10) note = `<div class="seniority">✓ 符合資深獎項資格（年資 ${y} 年）</div>`;
-      else if (y >= 5) note = `<div class="seniority">年資 ${y} 年，部分資深獎項需滿 10 年</div>`;
-      else note = `<div class="seniority">年資 ${y} 年，可參加一般抽獎</div>`;
-
       resultDiv.className = "result success";
-      resultDiv.innerHTML = `<strong>報到成功！</strong><br>${data.name}，歡迎參加 2026 敬鵬尾牙<br>${note}`;
+      resultDiv.innerHTML = `<strong>報到成功！</strong><br>${esc(data.name)}，歡迎參加 2026 敬鵬尾牙` + deptLine(data);
       loadStats();
     }
   } catch (e) {
