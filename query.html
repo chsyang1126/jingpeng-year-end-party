@@ -31,6 +31,7 @@
   label { display: block; font-size: 14px; font-weight: 600; color: var(--navy); margin-bottom: 6px; margin-top: 12px; }
   input { width: 100%; padding: 14px 16px; border: 2px solid #e0e4e8; border-radius: 10px; font-size: 16px; outline: none; }
   input:focus { border-color: var(--navy-light); }
+  input.missing { border-color: #d32f2f; background: #fff5f5; }
   button { width: 100%; margin-top: 16px; padding: 16px; background: var(--red); color: white; border: none; border-radius: 10px; font-size: 17px; font-weight: 600; cursor: pointer; }
   button:hover { background: #a50d26; }
   button:disabled { background: #ccc; cursor: not-allowed; }
@@ -81,7 +82,7 @@
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxJNSWXXVa4F_CnzthLten1-zJ1XWyozOOxQhNzO65end5JDQ_B5qUjpq8GfcspJCU/exec";
 
 function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&","<":"<",">":">","\"":""","'":"&#39;"}[c]));
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"\u0026amp;","<":"\u0026lt;",">":"\u0026gt;","\"":"\u0026quot;","'":"&#39;"}[c]));
 }
 function whoLine(data) {
   let s = `<div class="who">姓名：${esc(data.name)}`;
@@ -95,10 +96,13 @@ async function queryPrize() {
   const btn = document.getElementById("btn");
   const loading = document.getElementById("loading");
 
+  const empEl = document.getElementById("empId");
+  empEl.classList.toggle("missing", !empId);
   if (!empId) {
     resultDiv.className = "result error";
     resultDiv.innerHTML = "請輸入工號";
     resultDiv.style.display = "block";
+    empEl.focus();
     return;
   }
 
