@@ -190,7 +190,7 @@ let sortKey = "idx";
 let sortAsc = true;
 
 function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&","<":"<",">":">","\"":""","'":"&#39;"}[c]));
 }
 
 function pct(a, b) {
@@ -206,7 +206,7 @@ function showLogin(msg) {
   document.getElementById("adminArea").style.display = "none";
   document.getElementById("loginCard").style.display = "block";
   const r = document.getElementById("loginResult");
-  if (msg) { r.className = "result error"; r.textContent = msg; }
+  if (msg) { r.className = "result error"; r.textContent = msg; r.style.display = "block"; }
   else { r.style.display = "none"; }
 }
 
@@ -259,12 +259,12 @@ async function loadData(silent) {
     const data = await fetchAdmin(adminKey);
     if (!data.success) {
       if (data.message === "管理密碼錯誤") { logout(); showLogin("管理密碼已變更或錯誤，請重新登入"); return; }
-      r.className = "result error"; r.textContent = data.message || "載入失敗";
+      r.className = "result error"; r.textContent = data.message || "載入失敗"; r.style.display = "block";
       return;
     }
     applyData(data);
   } catch (e) {
-    r.className = "result error"; r.textContent = "連線失敗，請稍後再試";
+    r.className = "result error"; r.textContent = "連線失敗，請稍後再試"; r.style.display = "block";
   } finally {
     btn.disabled = false;
     loading.style.display = "none";
