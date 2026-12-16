@@ -81,7 +81,7 @@
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxJNSWXXVa4F_CnzthLten1-zJ1XWyozOOxQhNzO65end5JDQ_B5qUjpq8GfcspJCU/exec";
 
 function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&","<":"<",">":">","\"":""","'":"&#39;"}[c]));
 }
 function whoLine(data) {
   let s = `<div class="who">姓名：${esc(data.name)}`;
@@ -98,6 +98,7 @@ async function queryPrize() {
   if (!empId) {
     resultDiv.className = "result error";
     resultDiv.innerHTML = "請輸入工號";
+    resultDiv.style.display = "block";
     return;
   }
 
@@ -134,6 +135,7 @@ async function queryPrize() {
 
   btn.disabled = false;
   loading.style.display = "none";
+  resultDiv.style.display = "block";
 }
 </script>
 </body>
