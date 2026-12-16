@@ -116,7 +116,7 @@ loadStats();
 
 // 防止內容被當成 HTML
 function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"\u0026amp;","<":"\u0026lt;",">":"\u0026gt;","\"":"\u0026quot;","'":"&#39;"}[c]));
 }
 function deptLine(data) {
   if (!data.dept) return "";
