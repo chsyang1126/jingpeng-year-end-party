@@ -65,7 +65,7 @@
 
   <div class="card">
     <h2>現場報到</h2>
-    <p class="subtitle">請輸入工號完成報到（開放時段：當天 16:00 – 19:00）</p>
+    <p class="subtitle">請輸入工號完成報到</p>
 
     <div class="stats">
       <div class="stat-item">
@@ -116,7 +116,7 @@ loadStats();
 
 // 防止內容被當成 HTML
 function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&","<":"<",">":">","\"":""","'":"&#39;"}[c]));
 }
 function deptLine(data) {
   if (!data.dept) return "";
