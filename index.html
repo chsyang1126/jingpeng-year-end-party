@@ -8,7 +8,7 @@
   :root { --navy: #0a2540; --red: #c8102e; --gold: #c9a227; }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Noto Sans Thai", "Leelawadee UI", "Tahoma", "Segoe UI", sans-serif;
     background: linear-gradient(160deg, var(--navy) 0%, #0d3a5c 100%);
     min-height: 100vh;
     display: flex; align-items: center; justify-content: center; padding: 20px;
@@ -23,16 +23,297 @@
     font-size: 22px; font-weight: 700; box-shadow: 0 4px 16px rgba(0,0,0,0.2);
   }
   .btn.primary { background: var(--red); color: white; }
+
+  .lang-box { margin: 0 0 22px; }
+  .lang-title { font-size: 14px; opacity: 0.9; margin-bottom: 8px; letter-spacing: 1px; }
+  .lang-switch { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .lang-switch button {
+    margin: 0; padding: 12px 4px; width: 100%;
+    background: rgba(255,255,255,0.10); color: white;
+    border: 2px solid rgba(255,255,255,0.45); border-radius: 10px;
+    font-size: 16px; font-weight: 600; cursor: pointer; font-family: inherit;
+    line-height: 1.3;
+  }
+  .lang-switch button.active { background: var(--gold); color: var(--navy); border-color: var(--gold); }
+  @media (max-width: 340px) { .lang-switch { grid-template-columns: repeat(2, 1fr); } }
 </style>
 </head>
-<body>
+<body data-title-key="titleIndex">
 <div class="container">
   <div class="logo">敬鵬</div>
   <div class="logo-en">CHIN-POON INDUSTRIAL</div>
-  <div class="event">2026 尾牙晚會</div>
+  <div class="event" data-i18n="event">2026 尾牙晚會</div>
 
-  <a href="checkin.html" class="btn primary">現場報到</a>
-  <a href="query.html" class="btn">查詢中獎</a>
+  <div class="lang-box">
+    <div class="lang-title" data-i18n="langLabel">🌐 語言</div>
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button type="button" data-lang="zh" lang="zh-Hant">中文</button>
+      <button type="button" data-lang="th" lang="th">ไทย</button>
+      <button type="button" data-lang="en" lang="en">English</button>
+      <button type="button" data-lang="vi" lang="vi">Tiếng Việt</button>
+    </div>
+  </div>
+
+  <a href="checkin.html?lang=zh" data-keep-lang="checkin.html" class="btn primary" data-i18n="goCheckin">現場報到</a>
+  <a href="query.html?lang=zh" data-keep-lang="query.html" class="btn" data-i18n="goQuery">查詢中獎</a>
 </div>
+<script>
+/* ===== 多語系：中文 zh／ไทย th／English en／Tiếng Việt vi ===== */
+const I18N = {
+  zh: {
+    htmlLang: "zh-Hant",
+    langLabel: "🌐 語言",
+    event: "2026 尾牙晚會",
+    empId: "工號", deptCode: "部門代號", phEmpId: "請輸入工號", phDept: "例如 620B",
+    name: "姓名：", dept: "部門：", checkTime: "報到時間：",
+    loading: "處理中...", searching: "查詢中...",
+    connFail: "連線失敗，請稍後再試",
+    enterEmpId: "請輸入工號", enterDept: "請輸入部門代號", enterBoth: "請輸入工號與部門代號",
+    footer: "敬鵬工業股份有限公司｜已連接 Google Sheets",
+    // index
+    titleIndex: "敬鵬工業 2026 尾牙系統",
+    goCheckin: "現場報到", goQuery: "查詢中獎",
+    // checkin
+    titleCheckin: "敬鵬工業 尾牙報到",
+    checkinH2: "現場報到", checkinSub: "請輸入工號與部門代號完成報到",
+    statChecked: "已報到", statTotal: "總人數", statRate: "報到率",
+    btnCheckin: "確認報到",
+    statusH3: "查詢報到狀況", statusSub: "輸入工號，查詢是否已報到成功", btnStatus: "查詢報到狀況",
+    toQuery: "查詢中獎結果 →",
+    checkinFail: "報到失敗", queryFail: "查詢失敗",
+    already: n => "您好，" + n + "！您已完成報到，請勿重複報到。",
+    okTitle: "報到成功！", okMsg: n => n + "，歡迎參加 2026 敬鵬尾牙",
+    statusDone: "✅ 已報到成功", statusPending: "尚未報到",
+    // query
+    titleQuery: "敬鵬工業 中獎查詢",
+    queryH2: "中獎查詢", querySub: "請輸入工號查詢抽獎結果", btnQuery: "查詢中獎",
+    winTitle: "恭喜您中獎！", noWin: "未中獎", thanks: "感謝您的參與！",
+    backHome: "← 回首頁", toCheckin: "現場報到 →"
+  },
+  th: {
+    htmlLang: "th",
+    langLabel: "🌐 ภาษา",
+    event: "งานเลี้ยงสิ้นปี 2026",
+    empId: "รหัสพนักงาน", deptCode: "รหัสแผนก", phEmpId: "กรุณากรอกรหัสพนักงาน", phDept: "เช่น 620B",
+    name: "ชื่อ: ", dept: "แผนก: ", checkTime: "เวลาเช็กอิน: ",
+    loading: "กำลังดำเนินการ...", searching: "กำลังค้นหา...",
+    connFail: "การเชื่อมต่อล้มเหลว กรุณาลองใหม่อีกครั้งในภายหลัง",
+    enterEmpId: "กรุณากรอกรหัสพนักงาน", enterDept: "กรุณากรอกรหัสแผนก", enterBoth: "กรุณากรอกรหัสพนักงานและรหัสแผนก",
+    footer: "บริษัท ชินพูน อินดัสเทรียล จำกัด (มหาชน)｜เชื่อมต่อกับ Google Sheets แล้ว",
+    titleIndex: "ระบบงานเลี้ยงสิ้นปี 2026 ชินพูน อินดัสเทรียล",
+    goCheckin: "เช็กอินเข้าร่วมงาน", goQuery: "ตรวจสอบผลรางวัล",
+    titleCheckin: "เช็กอินงานเลี้ยงสิ้นปี ชินพูน อินดัสเทรียล",
+    checkinH2: "เช็กอินเข้าร่วมงาน", checkinSub: "กรุณากรอกรหัสพนักงานและรหัสแผนกเพื่อเช็กอิน",
+    statChecked: "เช็กอินแล้ว", statTotal: "จำนวนทั้งหมด", statRate: "อัตราการเช็กอิน",
+    btnCheckin: "ยืนยันการเช็กอิน",
+    statusH3: "ตรวจสอบสถานะการเช็กอิน", statusSub: "กรอกรหัสพนักงานเพื่อตรวจสอบว่าเช็กอินสำเร็จแล้วหรือไม่", btnStatus: "ตรวจสอบสถานะการเช็กอิน",
+    toQuery: "ตรวจสอบผลรางวัล →",
+    checkinFail: "เช็กอินไม่สำเร็จ", queryFail: "ค้นหาไม่สำเร็จ",
+    already: n => "สวัสดีคุณ " + n + "! คุณได้เช็กอินเรียบร้อยแล้ว กรุณาอย่าเช็กอินซ้ำ",
+    okTitle: "เช็กอินสำเร็จ!", okMsg: n => "คุณ " + n + " ยินดีต้อนรับสู่งานเลี้ยงสิ้นปี 2026 ของชินพูน",
+    statusDone: "✅ เช็กอินสำเร็จแล้ว", statusPending: "ยังไม่ได้เช็กอิน",
+    titleQuery: "ตรวจสอบผลรางวัล ชินพูน อินดัสเทรียล",
+    queryH2: "ตรวจสอบผลรางวัล", querySub: "กรุณากรอกรหัสพนักงานเพื่อตรวจสอบผลการจับรางวัล", btnQuery: "ตรวจสอบผลรางวัล",
+    winTitle: "ยินดีด้วย! คุณได้รับรางวัล", noWin: "ไม่ได้รับรางวัล", thanks: "ขอบคุณที่เข้าร่วมงาน!",
+    backHome: "← กลับหน้าหลัก", toCheckin: "เช็กอินเข้าร่วมงาน →"
+  },
+  en: {
+    htmlLang: "en",
+    langLabel: "🌐 Language",
+    event: "2026 Year-End Party",
+    empId: "Employee ID", deptCode: "Department Code", phEmpId: "Enter your employee ID", phDept: "e.g. 620B",
+    name: "Name: ", dept: "Department: ", checkTime: "Check-in time: ",
+    loading: "Processing...", searching: "Searching...",
+    connFail: "Connection failed. Please try again later.",
+    enterEmpId: "Please enter your employee ID", enterDept: "Please enter your department code", enterBoth: "Please enter your employee ID and department code",
+    footer: "Chin-Poon Industrial Co., Ltd.｜Connected to Google Sheets",
+    titleIndex: "Chin-Poon Industrial 2026 Year-End Party System",
+    goCheckin: "Event Check-in", goQuery: "Prize Lookup",
+    titleCheckin: "Chin-Poon Industrial Year-End Party Check-in",
+    checkinH2: "Event Check-in", checkinSub: "Enter your employee ID and department code to check in",
+    statChecked: "Checked in", statTotal: "Total", statRate: "Check-in rate",
+    btnCheckin: "Confirm Check-in",
+    statusH3: "Check-in Status", statusSub: "Enter your employee ID to see whether you have checked in", btnStatus: "Check Status",
+    toQuery: "Prize Lookup →",
+    checkinFail: "Check-in failed", queryFail: "Lookup failed",
+    already: n => "Hello, " + n + "! You have already checked in. Please do not check in again.",
+    okTitle: "Check-in successful!", okMsg: n => n + ", welcome to the 2026 Chin-Poon Year-End Party",
+    statusDone: "✅ Checked in successfully", statusPending: "Not checked in yet",
+    titleQuery: "Chin-Poon Industrial Prize Lookup",
+    queryH2: "Prize Lookup", querySub: "Enter your employee ID to check the lucky draw results", btnQuery: "Look Up Prize",
+    winTitle: "Congratulations! You won a prize!", noWin: "No prize", thanks: "Thank you for joining us!",
+    backHome: "← Back to Home", toCheckin: "Event Check-in →"
+  },
+  vi: {
+    htmlLang: "vi",
+    langLabel: "🌐 Ngôn ngữ",
+    event: "Tiệc cuối năm 2026",
+    empId: "Mã nhân viên", deptCode: "Mã bộ phận", phEmpId: "Vui lòng nhập mã nhân viên", phDept: "Ví dụ: 620B",
+    name: "Họ tên: ", dept: "Bộ phận: ", checkTime: "Thời gian điểm danh: ",
+    loading: "Đang xử lý...", searching: "Đang tra cứu...",
+    connFail: "Kết nối thất bại, vui lòng thử lại sau.",
+    enterEmpId: "Vui lòng nhập mã nhân viên", enterDept: "Vui lòng nhập mã bộ phận", enterBoth: "Vui lòng nhập mã nhân viên và mã bộ phận",
+    footer: "Công ty Cổ phần Chin-Poon Industrial｜Đã kết nối với Google Sheets",
+    titleIndex: "Hệ thống tiệc cuối năm 2026 Chin-Poon Industrial",
+    goCheckin: "Điểm danh tham dự", goQuery: "Tra cứu trúng thưởng",
+    titleCheckin: "Điểm danh tiệc cuối năm Chin-Poon Industrial",
+    checkinH2: "Điểm danh tham dự", checkinSub: "Vui lòng nhập mã nhân viên và mã bộ phận để điểm danh",
+    statChecked: "Đã điểm danh", statTotal: "Tổng số", statRate: "Tỷ lệ điểm danh",
+    btnCheckin: "Xác nhận điểm danh",
+    statusH3: "Tra cứu tình trạng điểm danh", statusSub: "Nhập mã nhân viên để kiểm tra xem đã điểm danh thành công chưa", btnStatus: "Tra cứu tình trạng điểm danh",
+    toQuery: "Tra cứu kết quả trúng thưởng →",
+    checkinFail: "Điểm danh không thành công", queryFail: "Tra cứu không thành công",
+    already: n => "Xin chào " + n + "! Bạn đã điểm danh rồi, vui lòng không điểm danh lại.",
+    okTitle: "Điểm danh thành công!", okMsg: n => n + ", chào mừng bạn đến với tiệc cuối năm 2026 của Chin-Poon",
+    statusDone: "✅ Đã điểm danh thành công", statusPending: "Chưa điểm danh",
+    titleQuery: "Tra cứu trúng thưởng Chin-Poon Industrial",
+    queryH2: "Tra cứu trúng thưởng", querySub: "Vui lòng nhập mã nhân viên để tra cứu kết quả quay thưởng", btnQuery: "Tra cứu trúng thưởng",
+    winTitle: "Chúc mừng bạn đã trúng thưởng!", noWin: "Không trúng thưởng", thanks: "Cảm ơn bạn đã tham gia!",
+    backHome: "← Về trang chủ", toCheckin: "Điểm danh tham dự →"
+  }
+};
+
+// 後台回傳的中文訊息 → 各語系（後台不修改，由頁面比對轉換）
+const BACKEND_MSG = {
+  "請輸入工號": { th: "กรุณากรอกรหัสพนักงาน", en: "Please enter your employee ID", vi: "Vui lòng nhập mã nhân viên" },
+  "請輸入部門代號": { th: "กรุณากรอกรหัสแผนก", en: "Please enter your department code", vi: "Vui lòng nhập mã bộ phận" },
+  "工號錯誤：查無此工號，請確認後再試": { th: "รหัสพนักงานไม่ถูกต้อง: ไม่พบรหัสพนักงานนี้ กรุณาตรวจสอบแล้วลองใหม่อีกครั้ง", en: "Invalid employee ID: this employee ID was not found. Please check and try again.", vi: "Mã nhân viên không đúng: không tìm thấy mã nhân viên này, vui lòng kiểm tra và thử lại." },
+  "部門代號錯誤：與此工號不符，請確認後再試": { th: "รหัสแผนกไม่ถูกต้อง: ไม่ตรงกับรหัสพนักงานนี้ กรุณาตรวจสอบแล้วลองใหม่อีกครั้ง", en: "Invalid department code: it does not match this employee ID. Please check and try again.", vi: "Mã bộ phận không đúng: không khớp với mã nhân viên này, vui lòng kiểm tra và thử lại." },
+  "查無此工號": { th: "ไม่พบรหัสพนักงานนี้", en: "Employee ID not found", vi: "Không tìm thấy mã nhân viên này" },
+  "目前非報到時間（開放時段：當天 16:00 – 19:00）": { th: "ขณะนี้ไม่อยู่ในช่วงเวลาเช็กอิน (เปิดให้เช็กอินเวลา 16:00 – 19:00 น. ของวันจัดงาน)", en: "Check-in is not open right now (open 16:00 – 19:00 on the event day)", vi: "Hiện không trong thời gian điểm danh (mở từ 16:00 đến 19:00 ngày tổ chức)" },
+  "找不到工作表：員工名單": { th: "ไม่พบชีตรายชื่อพนักงาน", en: "Employee list sheet not found", vi: "Không tìm thấy trang danh sách nhân viên" },
+  "找不到員工名單": { th: "ไม่พบรายชื่อพนักงาน", en: "Employee list not found", vi: "Không tìm thấy danh sách nhân viên" },
+  "報到成功": { th: "เช็กอินสำเร็จ", en: "Check-in successful", vi: "Điểm danh thành công" }
+};
+function tMsg(m) {
+  const s = String(m == null ? "" : m).trim();
+  if (LANG === "zh") return s;
+  const e = BACKEND_MSG[s];
+  return (e && e[LANG]) ? e[LANG] : s; // 未知訊息保留原文
+}
+
+// 獎項名稱／備註：只翻譯能可靠辨識的格式，並保留中文原文一起顯示
+const PRIZE_RANK = {
+  "特獎": { th: "รางวัลพิเศษ", en: "Special Prize", vi: "Giải đặc biệt" },
+  "頭獎": { th: "รางวัลที่ 1", en: "Grand Prize", vi: "Giải nhất" },
+  "大獎": { th: "รางวัลใหญ่", en: "Major Prize", vi: "Giải lớn" },
+  "貳獎": { th: "รางวัลที่ 2", en: "Second Prize", vi: "Giải nhì" },
+  "二獎": { th: "รางวัลที่ 2", en: "Second Prize", vi: "Giải nhì" },
+  "參獎": { th: "รางวัลที่ 3", en: "Third Prize", vi: "Giải ba" },
+  "三獎": { th: "รางวัลที่ 3", en: "Third Prize", vi: "Giải ba" },
+  "肆獎": { th: "รางวัลที่ 4", en: "Fourth Prize", vi: "Giải tư" },
+  "四獎": { th: "รางวัลที่ 4", en: "Fourth Prize", vi: "Giải tư" },
+  "伍獎": { th: "รางวัลที่ 5", en: "Fifth Prize", vi: "Giải năm" },
+  "五獎": { th: "รางวัลที่ 5", en: "Fifth Prize", vi: "Giải năm" },
+  "普獎": { th: "รางวัลทั่วไป", en: "Regular Prize", vi: "Giải thường" },
+  "摸彩獎": { th: "รางวัลจับฉลาก", en: "Lucky Draw Prize", vi: "Giải quay số" }
+};
+function fmtAmount(n) {
+  const s = String(n);
+  const sep = LANG === "vi" ? "." : ",";
+  return s.replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+}
+function moneyText(amount) {
+  if (LANG === "th") return fmtAmount(amount) + " ดอลลาร์ไต้หวัน";
+  if (LANG === "vi") return fmtAmount(amount) + " Đài tệ";
+  return "NT$" + fmtAmount(amount);
+}
+function translatePrize(s) {
+  if (LANG === "zh" || s == null) return "";
+  const t = String(s).trim();
+  if (!t) return "";
+  if (PRIZE_RANK[t]) return PRIZE_RANK[t][LANG];
+  let m = t.match(/^(\S+?獎)\s*([\d,]+(?:\.\d+)?)\s*(萬)?元$/);
+  if (m && PRIZE_RANK[m[1]]) {
+    const num = parseFloat(m[2].replace(/,/g, ""));
+    if (!isNaN(num)) {
+      const amount = m[3] ? Math.round(num * 10000) : num;
+      return PRIZE_RANK[m[1]][LANG] + " " + moneyText(amount);
+    }
+  }
+  m = t.match(/^請於\s*(\d{1,2}:\d{2})\s*前領取[，,]\s*否則視同放棄[。.]?$/);
+  if (m) {
+    if (LANG === "th") return "กรุณารับรางวัลก่อนเวลา " + m[1] + " น. มิฉะนั้นจะถือว่าสละสิทธิ์";
+    if (LANG === "vi") return "Vui lòng nhận thưởng trước " + m[1] + ", nếu không sẽ bị xem là từ bỏ.";
+    return "Please collect your prize before " + m[1] + "; otherwise it will be deemed forfeited.";
+  }
+  return "";
+}
+
+const LANGS = ["zh", "th", "en", "vi"];
+const LANG_KEY = "jpPartyLang";
+function readLang() {
+  try {
+    const q = new URLSearchParams(location.search).get("lang");
+    if (q && LANGS.indexOf(q) >= 0) return q;
+  } catch (e) {}
+  try {
+    const s = localStorage.getItem(LANG_KEY);
+    if (s && LANGS.indexOf(s) >= 0) return s;
+  } catch (e) {}
+  return "zh";
+}
+let LANG = readLang();
+function T() { return I18N[LANG] || I18N.zh; }
+function saveLang(l) { try { localStorage.setItem(LANG_KEY, l); } catch (e) {} }
+
+// 連結帶上 lang 參數，換頁時保留語系
+function linkWithLang(href) {
+  const file = href.split("?")[0].split("#")[0];
+  return file + "?lang=" + LANG;
+}
+function updateLinks() {
+  document.querySelectorAll("a[data-keep-lang]").forEach(a => {
+    a.setAttribute("href", linkWithLang(a.getAttribute("data-keep-lang")));
+  });
+}
+function syncUrl() {
+  try {
+    const u = new URL(location.href);
+    if (u.searchParams.get("lang") !== LANG) {
+      u.searchParams.set("lang", LANG);
+      history.replaceState(null, "", u.pathname + u.search + u.hash);
+    }
+  } catch (e) {}
+}
+
+function applyLang() {
+  const d = T();
+  document.documentElement.lang = d.htmlLang;
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const v = d[el.getAttribute("data-i18n")];
+    if (typeof v === "string") el.textContent = v;
+  });
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => {
+    const v = d[el.getAttribute("data-i18n-ph")];
+    if (typeof v === "string") el.setAttribute("placeholder", v);
+  });
+  const tk = document.body.getAttribute("data-title-key");
+  if (tk && d[tk]) document.title = d[tk];
+  document.querySelectorAll(".lang-switch button").forEach(b => {
+    const on = b.getAttribute("data-lang") === LANG;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  updateLinks();
+  syncUrl();
+  if (typeof rerenderResults === "function") rerenderResults();
+}
+function setLang(l) {
+  if (LANGS.indexOf(l) < 0) return;
+  LANG = l;
+  saveLang(l);
+  applyLang();
+}
+function initLang() {
+  saveLang(LANG);
+  document.querySelectorAll(".lang-switch button").forEach(b => {
+    b.addEventListener("click", () => setLang(b.getAttribute("data-lang")));
+  });
+  applyLang();
+}
+/* ===== 多語系結束 ===== */
+initLang();
+</script>
 </body>
 </html>
