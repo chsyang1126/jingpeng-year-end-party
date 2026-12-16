@@ -106,7 +106,7 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxJNSWXXVa4F_CnzthLt
 
 async function loadStats() {
   try {
-    const res = await fetch(SCRIPT_URL + "?action=stats");
+    const res = await fetch(SCRIPT_URL + "?action=stats&t=" + Date.now());
     const data = await res.json();
     document.getElementById("totalCount").textContent = data.total || 0;
     document.getElementById("checkedCount").textContent = data.checked || 0;
@@ -116,6 +116,7 @@ async function loadStats() {
   }
 }
 loadStats();
+setInterval(loadStats, 15000);
 
 // 防止內容被當成 HTML
 function esc(s) {
@@ -161,6 +162,7 @@ async function checkIn() {
     } else if (data.already) {
       resultDiv.className = "result info";
       resultDiv.innerHTML = `您好，${esc(data.name)}！您已完成報到，請勿重複報到。` + deptLine(data);
+      loadStats();
     } else {
       resultDiv.className = "result success";
       resultDiv.innerHTML = `<strong>報到成功！</strong><br>${esc(data.name)}，歡迎參加 2026 敬鵬尾牙` + deptLine(data);
