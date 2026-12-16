@@ -65,7 +65,7 @@
 
   <div class="card">
     <h2>現場報到</h2>
-    <p class="subtitle">請輸入工號完成報到</p>
+    <p class="subtitle">請輸入工號與部門代號完成報到</p>
 
     <div class="stats">
       <div class="stat-item">
@@ -84,6 +84,9 @@
 
     <label for="empId">工號</label>
     <input type="text" id="empId" placeholder="請輸入工號" autocomplete="off" autocapitalize="characters" onkeydown="if(event.key==='Enter')checkIn()">
+
+    <label for="deptCode">部門代號</label>
+    <input type="text" id="deptCode" placeholder="例如 620B" autocomplete="off" autocapitalize="characters" onkeydown="if(event.key==='Enter')checkIn()">
 
     <button id="btn" onclick="checkIn()">確認報到</button>
     <div class="loading" id="loading">處理中...</div>
@@ -125,6 +128,7 @@ function deptLine(data) {
 
 async function checkIn() {
   const empId = document.getElementById("empId").value.trim();
+  const deptCode = document.getElementById("deptCode").value.trim();
   const resultDiv = document.getElementById("result");
   const btn = document.getElementById("btn");
   const loading = document.getElementById("loading");
@@ -134,13 +138,18 @@ async function checkIn() {
     resultDiv.innerHTML = "請輸入工號";
     return;
   }
+  if (!deptCode) {
+    resultDiv.className = "result error";
+    resultDiv.innerHTML = "請輸入部門代號";
+    return;
+  }
 
   btn.disabled = true;
   loading.style.display = "block";
   resultDiv.style.display = "none";
 
   try {
-    const url = `${SCRIPT_URL}?action=checkin&empId=${encodeURIComponent(empId)}`;
+    const url = `${SCRIPT_URL}?action=checkin&empId=${encodeURIComponent(empId)}&deptCode=${encodeURIComponent(deptCode)}`;
     const res = await fetch(url);
     const data = await res.json();
 
