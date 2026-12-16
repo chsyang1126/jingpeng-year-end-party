@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>敬鵬工業 尾牙後台｜報到狀況</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --navy: #0a2540;
+    --navy-light: #133a5c;
+    --red: #c8102e;
+    --gold: #c9a227;
+    --card: #ffffff;
+    --muted: #5a6a7a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+    background: linear-gradient(160deg, var(--navy) 0%, #0d3a5c 50%, #0a2540 100%);
+    min-height: 100vh;
+    padding: 20px 12px 40px;
+  }
+  .container { max-width: 1000px; margin: 0 auto; }
+  .header { text-align: center; color: white; margin-bottom: 20px; }
+  .logo { font-size: 42px; font-weight: 700; letter-spacing: 4px; margin-bottom: 4px; }
+  .logo-en { font-size: 14px; letter-spacing: 3px; opacity: 0.85; }
+  .event-title { margin-top: 10px; font-size: 18px; font-weight: 600; color: var(--gold); }
+  .card { background: var(--card); border-radius: 16px; padding: 24px 20px; box-shadow: 0 8px 32px rgba(0,0,0,0.18); margin-bottom: 16px; }
+  h2 { font-size: 20px; color: var(--navy); margin-bottom: 6px; text-align: center; }
+  h3 { font-size: 17px; color: var(--navy); margin-bottom: 10px; }
+  .subtitle { text-align: center; color: var(--muted); font-size: 14px; margin-bottom: 18px; }
+  .stats { display: flex; justify-content: space-around; background: #f0f4f8; border-radius: 10px; padding: 12px; }
+  .stat-item { text-align: center; flex: 1; }
+  .stat-num { font-size: 24px; font-weight: 700; color: var(--navy); }
+  .stat-item.ok .stat-num { color: #1b5e20; }
+  .stat-item.no .stat-num { color: var(--red); }
+  .stat-label { font-size: 12px; color: var(--muted); }
+  label { display: block; font-size: 14px; font-weight: 600; color: var(--navy); margin-bottom: 6px; margin-top: 12px; }
+  input, select {
+    width: 100%; padding: 12px 14px; border: 2px solid #e0e4e8; border-radius: 10px; font-size: 16px; outline: none; background: white;
+  }
+  input:focus, select:focus { border-color: var(--navy-light); }
+  button {
+    padding: 12px 16px; background: var(--red); color: white; border: none; border-radius: 10px;
+    font-size: 16px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #a50d26; }
+  button:disabled { background: #ccc; cursor: not-allowed; }
+  button.secondary { background: var(--navy); }
+  button.secondary:hover { background: var(--navy-light); }
+  button.outline { background: white; color: var(--navy); border: 2px solid var(--navy); }
+  button.block { width: 100%; margin-top: 16px; padding: 16px; font-size: 17px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .toolbar .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .filters { display: grid; grid-template-columns: 2fr 1fr 1.5fr; gap: 10px; margin-bottom: 10px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #e6eaee; text-align: left; white-space: nowrap; }
+  th { background: #f0f4f8; color: var(--navy); position: sticky; top: 0; cursor: pointer; user-select: none; }
+  td.num, th.num { text-align: right; }
+  tr.total td { font-weight: 700; background: #fff8e1; }
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .tag.yes { background: #e8f5e9; color: #1b5e20; }
+  .tag.no { background: #ffebee; color: #b71c1c; }
+  .bar { display: inline-block; width: 70px; height: 8px; background: #e6eaee; border-radius: 4px; vertical-align: middle; margin-right: 6px; overflow: hidden; }
+  .bar > span { display: block; height: 100%; background: var(--gold); }
+  .result { margin-top: 16px; padding: 14px; border-radius: 12px; display: none; }
+  .result.error { background: #ffebee; color: #b71c1c; display: block; }
+  .footer { text-align: center; color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 20px; }
+  .loading { text-align: center; color: var(--muted); margin: 10px 0; display: none; }
+  .auto { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+  .auto input { width: auto; }
+  #loginCard { max-width: 420px; margin: 0 auto; }
+  @media (max-width: 640px) {
+    .filters { grid-template-columns: 1fr; }
+    .stat-num { font-size: 20px; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div class="logo">敬鵬</div>
+    <div class="logo-en">CHIN-POON INDUSTRIAL</div>
+    <div class="event-title">2026 尾牙晚會｜後台報到狀況</div>
+  </div>
+
+  <!-- 登入 -->
+  <div class="card" id="loginCard">
+    <h2>後台登入</h2>
+    <p class="subtitle">請輸入管理密碼</p>
+    <label for="keyInput">管理密碼</label>
+    <input type="password" id="keyInput" placeholder="請輸入管理密碼" autocomplete="off" onkeydown="if(event.key==='Enter')login()">
+    <button class="block" id="loginBtn" onclick="login()">登入</button>
+    <div class="loading" id="loginLoading">驗證中...</div>
+    <div id="loginResult" class="result"></div>
+  </div>
+
+  <!-- 後台內容 -->
+  <div id="adminArea" style="display:none">
+    <div class="card">
+      <div class="toolbar">
+        <div class="meta" id="updatedAt">尚未載入</div>
+        <div class="btns">
+          <label class="auto"><input type="checkbox" id="autoRefresh" onchange="toggleAuto()"> 每 30 秒自動更新</label>
+          <button class="secondary" id="refreshBtn" onclick="loadData()">重新整理</button>
+          <button class="outline" onclick="logout()">登出</button>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat-item"><div class="stat-num" id="sTotal">-</div><div class="stat-label">應到總人數</div></div>
+        <div class="stat-item ok"><div class="stat-num" id="sChecked">-</div><div class="stat-label">已報到</div></div>
+        <div class="stat-item no"><div class="stat-num" id="sUnchecked">-</div><div class="stat-label">未報到</div></div>
+        <div class="stat-item"><div class="stat-num" id="sRate">-</div><div class="stat-label">報到率</div></div>
+      </div>
+      <div class="loading" id="loading">載入中...</div>
+      <div id="loadResult" class="result"></div>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <h3>匯出 Excel</h3>
+        <div class="btns">
+          <button id="exportAllBtn" onclick="exportExcel('all')">匯出 Excel（全部）</button>
+          <button class="outline" id="exportUncheckedBtn" onclick="exportExcel('unchecked')">匯出 Excel（僅未報到）</button>
+        </div>
+      </div>
+      <div class="meta">檔案包含兩個工作表：報到明細、部門統計。時間為台灣時間。</div>
+    </div>
+
+    <div class="card">
+      <h3>各部門報到狀況</h3>
+      <div class="table-wrap">
+        <table id="deptTable">
+          <thead><tr>
+            <th>部門</th><th>部門代號</th><th class="num">應到</th><th class="num">已到</th><th class="num">未到</th><th>報到率</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>報到明細</h3>
+      <div class="filters">
+        <input type="text" id="search" placeholder="搜尋工號或姓名" autocomplete="off" oninput="renderList()">
+        <select id="statusFilter" onchange="renderList()">
+          <option value="all">全部</option>
+          <option value="checked">已報到</option>
+          <option value="unchecked">未報到</option>
+        </select>
+        <select id="deptFilter" onchange="renderList()">
+          <option value="">全部部門</option>
+        </select>
+      </div>
+      <div class="meta" id="listCount" style="margin-bottom:8px"></div>
+      <div class="table-wrap" style="max-height:70vh; overflow-y:auto">
+        <table id="listTable">
+          <thead><tr>
+            <th class="num" onclick="sortBy('idx')">#</th>
+            <th onclick="sortBy('empId')">工號</th>
+            <th onclick="sortBy('name')">姓名</th>
+            <th onclick="sortBy('dept')">部門</th>
+            <th onclick="sortBy('deptCode')">部門代號</th>
+            <th onclick="sortBy('checked')">報到狀態</th>
+            <th onclick="sortBy('checkinTime')">報到時間</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">敬鵬工業股份有限公司｜後台管理頁面</div>
+</div>
+
+<script>
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxJNSWXXVa4F_CnzthLten1-zJ1XWyozOOxQhNzO65end5JDQ_B5qUjpq8GfcspJCU/exec";
+const STORE_KEY = "jp_admin_key";
+
+let adminKey = "";
+let employees = [];
+let summary = null;
+let generatedAt = "";
+let autoTimer = null;
+let sortKey = "idx";
+let sortAsc = true;
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+}
+
+function pct(a, b) {
+  return b ? Math.round(a / b * 1000) / 10 : 0;
+}
+
+async function fetchAdmin(key) {
+  const res = await fetch(SCRIPT_URL + "?action=admin&key=" + encodeURIComponent(key));
+  return await res.json();
+}
+
+function showLogin(msg) {
+  document.getElementById("adminArea").style.display = "none";
+  document.getElementById("loginCard").style.display = "block";
+  const r = document.getElementById("loginResult");
+  if (msg) { r.className = "result error"; r.textContent = msg; }
+  else { r.style.display = "none"; }
+}
+
+function showAdmin() {
+  document.getElementById("loginCard").style.display = "none";
+  document.getElementById("adminArea").style.display = "block";
+}
+
+async function login() {
+  const key = document.getElementById("keyInput").value.trim();
+  const btn = document.getElementById("loginBtn");
+  const loading = document.getElementById("loginLoading");
+  if (!key) { showLogin("請輸入管理密碼"); return; }
+  btn.disabled = true;
+  loading.style.display = "block";
+  try {
+    const data = await fetchAdmin(key);
+    if (!data.success) { showLogin(data.message || "管理密碼錯誤"); return; }
+    adminKey = key;
+    try { sessionStorage.setItem(STORE_KEY, key); } catch (e) {}
+    showAdmin();
+    applyData(data);
+  } catch (e) {
+    showLogin("連線失敗，請稍後再試");
+  } finally {
+    btn.disabled = false;
+    loading.style.display = "none";
+  }
+}
+
+function logout() {
+  adminKey = "";
+  employees = [];
+  try { sessionStorage.removeItem(STORE_KEY); } catch (e) {}
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  document.getElementById("autoRefresh").checked = false;
+  document.getElementById("keyInput").value = "";
+  showLogin("");
+}
+
+async function loadData(silent) {
+  if (!adminKey) return;
+  const loading = document.getElementById("loading");
+  const r = document.getElementById("loadResult");
+  const btn = document.getElementById("refreshBtn");
+  btn.disabled = true;
+  if (!silent) loading.style.display = "block";
+  r.style.display = "none";
+  try {
+    const data = await fetchAdmin(adminKey);
+    if (!data.success) {
+      if (data.message === "管理密碼錯誤") { logout(); showLogin("管理密碼已變更或錯誤，請重新登入"); return; }
+      r.className = "result error"; r.textContent = data.message || "載入失敗";
+      return;
+    }
+    applyData(data);
+  } catch (e) {
+    r.className = "result error"; r.textContent = "連線失敗，請稍後再試";
+  } finally {
+    btn.disabled = false;
+    loading.style.display = "none";
+  }
+}
+
+function applyData(data) {
+  employees = (data.employees || []).map((e, i) => Object.assign({idx: i + 1}, e));
+  summary = data.summary || null;
+  generatedAt = data.generatedAt || "";
+  renderSummary();
+  renderDeptFilter();
+  renderDeptTable();
+  renderList();
+}
+
+function toggleAuto() {
+  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  if (document.getElementById("autoRefresh").checked) {
+    autoTimer = setInterval(() => loadData(true), 30000);
+  }
+}
+
+function renderSummary() {
+  const s = summary || {total: employees.length, checked: employees.filter(e => e.checked).length};
+  const unchecked = s.unchecked != null ? s.unchecked : s.total - s.checked;
+  document.getElementById("sTotal").textContent = s.total;
+  document.getElementById("sChecked").textContent = s.checked;
+  document.getElementById("sUnchecked").textContent = unchecked;
+  document.getElementById("sRate").textContent = pct(s.checked, s.total) + "%";
+  document.getElementById("updatedAt").textContent = generatedAt ? "資料時間：" + generatedAt : "";
+}
+
+function deptStats() {
+  const map = new Map();
+  employees.forEach(e => {
+    const k = (e.dept || "") + "|" + (e.deptCode || "");
+    if (!map.has(k)) map.set(k, {dept: e.dept || "", deptCode: e.deptCode || "", total: 0, checked: 0});
+    const d = map.get(k);
+    d.total++;
+    if (e.checked) d.checked++;
+  });
+  return Array.from(map.values()).sort((a, b) =>
+    String(a.deptCode).localeCompare(String(b.deptCode)) || String(a.dept).localeCompare(String(b.dept), "zh-Hant"));
+}
+
+function renderDeptTable() {
+  const rows = deptStats();
+  let html = rows.map(d => {
+    const r = pct(d.checked, d.total);
+    return `<tr>
+      <td>${esc(d.dept)}</td><td>${esc(d.deptCode)}</td>
+      <td class="num">${d.total}</td><td class="num">${d.checked}</td><td class="num">${d.total - d.checked}</td>
+      <td><span class="bar"><span style="width:${r}%"></span></span>${r}%</td>
+    </tr>`;
+  }).join("");
+  const total = employees.length, checked = employees.filter(e => e.checked).length;
+  html += `<tr class="total"><td>合計</td><td></td><td class="num">${total}</td><td class="num">${checked}</td><td class="num">${total - checked}</td><td>${pct(checked, total)}%</td></tr>`;
+  document.querySelector("#deptTable tbody").innerHTML = html;
+}
+
+function renderDeptFilter() {
+  const sel = document.getElementById("deptFilter");
+  const cur = sel.value;
+  const keys = [];
+  deptStats().forEach(d => {
+    const k = d.dept + "|" + d.deptCode;
+    keys.push({k, label: d.dept + (d.deptCode ? "（" + d.deptCode + "）" : "")});
+  });
+  sel.innerHTML = '<option value="">全部部門</option>' + keys.map(x => `<option value="${esc(x.k)}">${esc(x.label)}</option>`).join("");
+  if (keys.some(x => x.k === cur)) sel.value = cur;
+}
+
+function filteredList() {
+  const q = document.getElementById("search").value.trim().toUpperCase();
+  const st = document.getElementById("statusFilter").value;
+  const dk = document.getElementById("deptFilter").value;
+  let list = employees.filter(e => {
+    if (q && !(String(e.empId).toUpperCase().includes(q) || String(e.name).toUpperCase().includes(q))) return false;
+    if (st === "checked" && !e.checked) return false;
+    if (st === "unchecked" && e.checked) return false;
+    if (dk && ((e.dept || "") + "|" + (e.deptCode || "")) !== dk) return false;
+    return true;
+  });
+  const k = sortKey;
+  list.sort((a, b) => {
+    let x = a[k], y = b[k];
+    let c;
+    if (typeof x === "number" || typeof x === "boolean") c = (x === y) ? 0 : (x > y ? 1 : -1);
+    else c = String(x || "").localeCompare(String(y || ""), "zh-Hant");
+    if (c === 0) c = a.idx - b.idx;
+    return sortAsc ? c : -c;
+  });
+  return list;
+}
+
+function sortBy(k) {
+  if (sortKey === k) sortAsc = !sortAsc; else { sortKey = k; sortAsc = true; }
+  renderList();
+}
+
+function renderList() {
+  const list = filteredList();
+  document.querySelector("#listTable tbody").innerHTML = list.map(e => `<tr>
+    <td class="num">${e.idx}</td>
+    <td>${esc(e.empId)}</td>
+    <td>${esc(e.name)}</td>
+    <td>${esc(e.dept)}</td>
+    <td>${esc(e.deptCode)}</td>
+    <td><span class="tag ${e.checked ? "yes" : "no"}">${e.checked ? "已報到" : "未報到"}</span></td>
+    <td>${esc(e.checkinTime)}</td>
+  </tr>`).join("");
+  document.getElementById("listCount").textContent = `顯示 ${list.length} 筆／共 ${employees.length} 筆（點欄位標題可排序）`;
+}
+
+function pad2(n) { return String(n).padStart(2, "0"); }
+
+function exportExcel(mode) {
+  if (typeof XLSX === "undefined") { alert("Excel 元件載入失敗，請確認網路後重新整理頁面"); return; }
+  if (!employees.length) { alert("目前沒有資料可匯出"); return; }
+
+  const onlyUnchecked = mode === "unchecked";
+  const rows = employees.filter(e => !onlyUnchecked || !e.checked);
+  const detail = [["序號", "工號", "姓名", "部門", "部門代號", "報到狀態", "報到時間"]];
+  rows.forEach((e, i) => detail.push([i + 1, e.empId, e.name, e.dept, e.deptCode, e.checked ? "已報到" : "未報到", e.checkinTime || ""]));
+
+  // 部門統計：僅未報到匯出時，仍列出全部部門的整體狀況
+  const stats = [["部門", "部門代號", "應到", "已到", "未到", "報到率"]];
+  deptStats().forEach(d => stats.push([d.dept, d.deptCode, d.total, d.checked, d.total - d.checked, pct(d.checked, d.total) / 100]));
+  const total = employees.length, checked = employees.filter(e => e.checked).length;
+  stats.push(["合計", "", total, checked, total - checked, pct(checked, total) / 100]);
+
+  const wb = XLSX.utils.book_new();
+  const ws1 = XLSX.utils.aoa_to_sheet(detail);
+  // 工號、部門代號強制為文字，避免 6000 等被轉成數字或遺失格式
+  for (let r = 1; r < detail.length; r++) {
+    ["B", "E"].forEach(col => { const c = ws1[col + (r + 1)]; if (c) { c.t = "s"; c.v = String(c.v); c.z = "@"; } });
+  }
+  ws1["!cols"] = [{wch: 6}, {wch: 12}, {wch: 10}, {wch: 12}, {wch: 10}, {wch: 10}, {wch: 20}];
+  ws1["!autofilter"] = {ref: "A1:G" + detail.length};
+  XLSX.utils.book_append_sheet(wb, ws1, onlyUnchecked ? "未報到明細" : "報到明細");
+
+  const ws2 = XLSX.utils.aoa_to_sheet(stats);
+  for (let r = 1; r < stats.length; r++) {
+    const c = ws2["B" + (r + 1)]; if (c) { c.t = "s"; c.v = String(c.v); c.z = "@"; }
+    const p = ws2["F" + (r + 1)]; if (p) { p.z = "0.0%"; }
+  }
+  ws2["!cols"] = [{wch: 12}, {wch: 10}, {wch: 8}, {wch: 8}, {wch: 8}, {wch: 10}];
+  XLSX.utils.book_append_sheet(wb, ws2, "部門統計");
+
+  const now = new Date();
+  // 以台灣時間命名
+  const tp = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
+  const stamp = `${tp.getFullYear()}${pad2(tp.getMonth() + 1)}${pad2(tp.getDate())}_${pad2(tp.getHours())}${pad2(tp.getMinutes())}`;
+  const fname = `敬鵬尾牙_${onlyUnchecked ? "未報到名單" : "報到狀況"}_${stamp}.xlsx`;
+  XLSX.writeFile(wb, fname);
+}
+
+// 同一分頁階段內記住密碼
+(async function init() {
+  let saved = "";
+  try { saved = sessionStorage.getItem(STORE_KEY) || ""; } catch (e) {}
+  if (!saved) return;
+  try {
+    const data = await fetchAdmin(saved);
+    if (data.success) { adminKey = saved; showAdmin(); applyData(data); }
+    else { try { sessionStorage.removeItem(STORE_KEY); } catch (e) {} }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
