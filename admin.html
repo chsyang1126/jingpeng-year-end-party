@@ -190,7 +190,7 @@ let sortKey = "idx";
 let sortAsc = true;
 
 function esc(s) {
-  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&","<":"<",">":">","\"":""","'":"&#39;"}[c]));
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"\u0026amp;","<":"\u0026lt;",">":"\u0026gt;","\"":"\u0026quot;","'":"&#39;"}[c]));
 }
 
 function pct(a, b) {
