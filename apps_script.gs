@@ -9,8 +9,10 @@
  *  - 回傳加上 部門（dept）、部門代號（deptCode）
  *  - 移除年資（years），系統簡化為報到＋中獎查詢
  *  - 後台可上傳中獎名單（uploadPrizes，需管理密碼）
+ *  - 回傳加上 課別（section）；部門／部門代號與報到驗證維持不變
+ *  - 後台 getAdminData 回傳中獎名單（含空白工號名額，並對照員工姓名／部門／課別／部門代號）
  *
- * 員工名單欄位：A 工號｜B 姓名｜C（未使用）｜D（未使用）｜E 已報到｜F 報到時間｜G 部門｜H 部門代號
+ * 員工名單欄位：A 工號｜B 姓名｜C（未使用）｜D（未使用）｜E 已報到｜F 報到時間｜G 部門｜H 部門代號｜I 課別
  * 中獎名單欄位：A 工號｜B 獎項名稱｜C 備註
  */
 
@@ -30,6 +32,7 @@ const COL_CHECKED = 4;   // E 已報到
 const COL_TIME = 5;      // F 報到時間
 const COL_DEPT = 6;      // G 部門
 const COL_DEPT_CODE = 7; // H 部門代號
+const COL_SECTION = 8;   // I 課別
 
 function doGet(e) {
   const p = (e && e.parameter) || {};
@@ -98,6 +101,13 @@ function isChecked(v) {
   return String(v == null ? "" : v).trim() === "已報到" || v === true;
 }
 
+// I 欄課別：空白或缺少時回傳空字串
+function empSection(row) {
+  if (!row || row.length <= COL_SECTION) return "";
+  const v = row[COL_SECTION];
+  return v == null ? "" : String(v).trim();
+}
+
 // 檢查是否在報到時間內（當天 16:00 – 19:00 台灣時間）
 function isWithinCheckinTime() {
   if (!CHECKIN_TIME_LIMIT) return true;
@@ -144,7 +154,8 @@ function checkIn(empId, deptCode) {
       empId: normalizeId(data[i][COL_ID]),
       name: data[i][COL_NAME],
       dept: data[i][COL_DEPT] || "",
-      deptCode: data[i][COL_DEPT_CODE] == null ? "" : String(data[i][COL_DEPT_CODE])
+      deptCode: data[i][COL_DEPT_CODE] == null ? "" : String(data[i][COL_DEPT_CODE]),
+      section: empSection(data[i])
     };
 
     if (isChecked(data[i][COL_CHECKED])) {
@@ -174,6 +185,7 @@ function queryPrize(empId) {
   const name = empData[i][COL_NAME];
   const dept = empData[i][COL_DEPT] || "";
   const deptCode = empData[i][COL_DEPT_CODE] == null ? "" : String(empData[i][COL_DEPT_CODE]);
+  const section = empSection(empData[i]);
 
   const prizes = [];
   const prizeSheet = getPrizeSheet();
@@ -198,7 +210,7 @@ function queryPrize(empId) {
     }
   }
 
-  return json({success: true, name, dept, deptCode, prizes});
+  return json({success: true, name, dept, deptCode, section, prizes});
 }
 
 function getStats() {
@@ -222,6 +234,47 @@ function getStats() {
   });
 }
 
+function prizeSheetColumns(prizeData) {
+  const header = prizeData.length ? prizeData[0].map(function (h) { return String(h || "").trim(); }) : [];
+  let cId = header.indexOf("工號");
+  let cName = header.indexOf("獎項名稱");
+  let cNote = header.indexOf("備註");
+  if (cId < 0) cId = 0;
+  if (cName < 0) cName = 1;
+  if (cNote < 0) cNote = 2;
+  return {cId: cId, cName: cName, cNote: cNote};
+}
+
+// 後台：依中獎名單列順序回傳全部獎項（含空白工號名額），並對照員工資料
+function getAdminPrizes(empLookup) {
+  const prizes = [];
+  const prizeSheet = getPrizeSheet();
+  if (!prizeSheet) return prizes;
+
+  const prizeData = prizeSheet.getDataRange().getValues();
+  if (!prizeData.length) return prizes;
+
+  const cols = prizeSheetColumns(prizeData);
+  for (let r = 1; r < prizeData.length; r++) {
+    const empId = normalizeId(prizeData[r][cols.cId]);
+    const prize = prizeCellText(prizeData[r][cols.cName]);
+    const note = prizeCellText(prizeData[r][cols.cNote]);
+    if (!empId && !prize && !note) continue;
+
+    const emp = empId && empLookup[empId] ? empLookup[empId] : null;
+    prizes.push({
+      empId: empId,
+      prize: prize,
+      note: note,
+      name: emp ? emp.name : "",
+      dept: emp ? emp.dept : "",
+      section: emp ? emp.section : "",
+      deptCode: emp ? emp.deptCode : ""
+    });
+  }
+  return prizes;
+}
+
 // 後台：回傳全部員工的報到狀況與統計
 function getAdminData(key) {
   if (String(key == null ? "" : key).trim() !== ADMIN_KEY) {
@@ -234,6 +287,7 @@ function getAdminData(key) {
   const tz = "Asia/Taipei";
   const data = sheet.getDataRange().getValues();
   const employees = [];
+  const empLookup = {};
   let checked = 0;
 
   for (let i = 1; i < data.length; i++) {
@@ -251,14 +305,17 @@ function getAdminData(key) {
       timeStr = isNaN(d.getTime()) ? String(t) : Utilities.formatDate(d, tz, "yyyy/MM/dd HH:mm:ss");
     }
 
-    employees.push({
+    const rec = {
       empId: id,
       name: data[i][COL_NAME] == null ? "" : String(data[i][COL_NAME]),
       dept: data[i][COL_DEPT] == null ? "" : String(data[i][COL_DEPT]),
       deptCode: data[i][COL_DEPT_CODE] == null ? "" : String(data[i][COL_DEPT_CODE]),
+      section: empSection(data[i]),
       checked: done,
       checkinTime: timeStr
-    });
+    };
+    employees.push(rec);
+    empLookup[id] = rec;
   }
 
   const total = employees.length;
@@ -271,7 +328,8 @@ function getAdminData(key) {
       unchecked: total - checked,
       rate: total ? Math.round(checked / total * 1000) / 10 : 0
     },
-    employees: employees
+    employees: employees,
+    prizes: getAdminPrizes(empLookup)
   });
 }
 
@@ -302,6 +360,7 @@ function checkStatus(empId) {
     name: data[i][COL_NAME] == null ? "" : String(data[i][COL_NAME]),
     dept: data[i][COL_DEPT] == null ? "" : String(data[i][COL_DEPT]),
     deptCode: data[i][COL_DEPT_CODE] == null ? "" : String(data[i][COL_DEPT_CODE]),
+    section: empSection(data[i]),
     checked: isChecked(data[i][COL_CHECKED]),
     checkTime: timeStr
   });

@@ -387,10 +387,22 @@ const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxJNSWXXVa4F_CnzthLt
 function esc(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"\u0026amp;","<":"\u0026lt;",">":"\u0026gt;","\"":"\u0026quot;","'":"&#39;"}[c]));
 }
+// 有課別時顯示「部門 / 課別（代號）」；課別空白或後端尚未回傳時維持「部門（代號）」
+function formatDeptSection(data) {
+  const dept = data && data.dept ? String(data.dept) : "";
+  const section = data && data.section != null ? String(data.section).trim() : "";
+  const code = data && data.deptCode ? String(data.deptCode) : "";
+  if (!dept && !section) return "";
+  let text = dept;
+  if (section) text = text ? (text + " / " + section) : section;
+  if (code) text += "（" + code + "）";
+  return text;
+}
 function whoLine(data) {
   const d = T();
   let s = `<div class="who">${d.name}${esc(data.name)}`;
-  if (data.dept) s += `　${d.dept}${esc(data.dept)}${data.deptCode ? "（" + esc(data.deptCode) + "）" : ""}`;
+  const org = formatDeptSection(data);
+  if (org) s += `　${d.dept}${esc(org)}`;
   return s + "</div>";
 }
 
