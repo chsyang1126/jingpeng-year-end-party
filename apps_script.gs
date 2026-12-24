@@ -1,0 +1,387 @@
+/**
+ * 敬鵬工業 2026 尾牙 報到／中獎查詢 後端 v3
+ * 變更：
+ *  - 報到只驗證工號（不再驗證生日）
+ *  - 報到需同時輸入工號與部門代號，兩者須對應同一位員工
+ *  - 報到限活動當天 16:00 – 19:00（Asia/Taipei）
+ *  - 員工名單分頁名稱容錯：敬鵬尾牙_員工名單 或 員工名單
+ *  - 中獎名單若在另一份試算表「敬鵬尾牙_中獎名單」也能讀取
+ *  - 回傳加上 部門（dept）、部門代號（deptCode）
+ *  - 移除年資（years），系統簡化為報到＋中獎查詢
+ *  - 後台可上傳中獎名單（uploadPrizes，需管理密碼）
+ *
+ * 員工名單欄位：A 工號｜B 姓名｜C（未使用）｜D（未使用）｜E 已報到｜F 報到時間｜G 部門｜H 部門代號
+ * 中獎名單欄位：A 工號｜B 獎項名稱｜C 備註
+ */
+
+const EMP_SHEET_NAMES = ["敬鵬尾牙_員工名單", "員工名單"];
+const PRIZE_SHEET_NAMES = ["敬鵬尾牙_中獎名單", "中獎名單"];
+const PRIZE_SPREADSHEET_ID = "1tRvfetEbcx5Bi0-ChDJ2h5s5JP7acgKMpv8LfcLoGaw";
+
+// 後台（admin.html）管理密碼，可自行修改；修改後記得同步告知後台使用者
+const ADMIN_KEY = "1126";
+
+// 報到時間限制開關：測試期間設為 false；正式活動改為 true（開放時段 16:00–19:00 台灣時間）
+const CHECKIN_TIME_LIMIT = false;
+
+const COL_ID = 0;        // A 工號
+const COL_NAME = 1;      // B 姓名
+const COL_CHECKED = 4;   // E 已報到
+const COL_TIME = 5;      // F 報到時間
+const COL_DEPT = 6;      // G 部門
+const COL_DEPT_CODE = 7; // H 部門代號
+
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  const action = p.action;
+  const empId = normalizeId(p.empId);
+
+  if (action === "checkin") return checkIn(empId, normalizeDeptCode(p.deptCode));
+  if (action === "query") return queryPrize(empId);
+  if (action === "stats") return getStats();
+  if (action === "admin") return getAdminData(p.key);
+  if (action === "checkStatus") return checkStatus(empId);
+  return json({error: "invalid action"});
+}
+
+function doPost(e) {
+  try {
+    const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : "{}";
+    const body = JSON.parse(raw);
+    const action = body && body.action;
+    if (action === "uploadPrizes") return uploadPrizes(body);
+    return json({success: false, message: "invalid action"});
+  } catch (err) {
+    return json({success: false, message: "無法解析上傳資料"});
+  }
+}
+
+function normalizeId(v) {
+  return String(v == null ? "" : v).toUpperCase().trim();
+}
+
+// 部門代號：去頭尾空白、轉大寫，並移除中間空白（不分大小寫比對）
+function normalizeDeptCode(v) {
+  return String(v == null ? "" : v).trim().toUpperCase().replace(/\s+/g, "");
+}
+
+function getEmpSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  for (let i = 0; i < EMP_SHEET_NAMES.length; i++) {
+    const s = ss.getSheetByName(EMP_SHEET_NAMES[i]);
+    if (s) return s;
+  }
+  return null;
+}
+
+// 先找目前試算表內的中獎名單分頁；沒有的話改開另一份「敬鵬尾牙_中獎名單」試算表
+function getPrizeSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  for (let i = 0; i < PRIZE_SHEET_NAMES.length; i++) {
+    const s = ss.getSheetByName(PRIZE_SHEET_NAMES[i]);
+    if (s) return s;
+  }
+  try {
+    const ext = SpreadsheetApp.openById(PRIZE_SPREADSHEET_ID);
+    for (let j = 0; j < PRIZE_SHEET_NAMES.length; j++) {
+      const s2 = ext.getSheetByName(PRIZE_SHEET_NAMES[j]);
+      if (s2) return s2;
+    }
+    const sheets = ext.getSheets();
+    return sheets.length ? sheets[0] : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function isChecked(v) {
+  return String(v == null ? "" : v).trim() === "已報到" || v === true;
+}
+
+// 檢查是否在報到時間內（當天 16:00 – 19:00 台灣時間）
+function isWithinCheckinTime() {
+  if (!CHECKIN_TIME_LIMIT) return true;
+  const now = new Date();
+  const tz = "Asia/Taipei";
+  const hour = parseInt(Utilities.formatDate(now, tz, "H"), 10);
+  // 16:00 起至 19:00 前（含 18:59）
+  return hour >= 16 && hour < 19;
+}
+
+function findEmpRow(data, empId) {
+  for (let i = 1; i < data.length; i++) {
+    if (normalizeId(data[i][COL_ID]) === empId) return i;
+  }
+  return -1;
+}
+
+function checkIn(empId, deptCode) {
+  if (!isWithinCheckinTime()) {
+    return json({
+      success: false,
+      message: "目前非報到時間（開放時段：當天 16:00 – 19:00）"
+    });
+  }
+  if (!empId) return json({success: false, message: "請輸入工號"});
+  if (!deptCode) return json({success: false, message: "請輸入部門代號"});
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getEmpSheet();
+    if (!sheet) return json({success: false, message: "找不到工作表：員工名單"});
+
+    const data = sheet.getDataRange().getValues();
+    const i = findEmpRow(data, empId);
+    if (i < 0) return json({success: false, field: "empId", message: "工號錯誤：查無此工號，請確認後再試"});
+
+    // 工號與部門代號必須對應同一列，且須在回覆報到狀態之前檢查
+    if (normalizeDeptCode(data[i][COL_DEPT_CODE]) !== deptCode) {
+      return json({success: false, field: "deptCode", message: "部門代號錯誤：與此工號不符，請確認後再試"});
+    }
+
+    const info = {
+      empId: normalizeId(data[i][COL_ID]),
+      name: data[i][COL_NAME],
+      dept: data[i][COL_DEPT] || "",
+      deptCode: data[i][COL_DEPT_CODE] == null ? "" : String(data[i][COL_DEPT_CODE])
+    };
+
+    if (isChecked(data[i][COL_CHECKED])) {
+      return json(Object.assign({success: true, already: true}, info));
+    }
+
+    sheet.getRange(i + 1, COL_CHECKED + 1).setValue("已報到");
+    sheet.getRange(i + 1, COL_TIME + 1).setValue(new Date());
+    SpreadsheetApp.flush();
+
+    return json(Object.assign({success: true, message: "報到成功"}, info));
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function queryPrize(empId) {
+  if (!empId) return json({success: false, message: "請輸入工號"});
+
+  const empSheet = getEmpSheet();
+  if (!empSheet) return json({success: false, message: "找不到員工名單"});
+
+  const empData = empSheet.getDataRange().getValues();
+  const i = findEmpRow(empData, empId);
+  if (i < 0) return json({success: false, message: "查無此工號"});
+
+  const name = empData[i][COL_NAME];
+  const dept = empData[i][COL_DEPT] || "";
+  const deptCode = empData[i][COL_DEPT_CODE] == null ? "" : String(empData[i][COL_DEPT_CODE]);
+
+  const prizes = [];
+  const prizeSheet = getPrizeSheet();
+  if (prizeSheet) {
+    const prizeData = prizeSheet.getDataRange().getValues();
+    // 依標題找欄位，找不到就用預設 A 工號、B 獎項名稱、C 備註
+    const header = prizeData.length ? prizeData[0].map(function (h) { return String(h || "").trim(); }) : [];
+    let cId = header.indexOf("工號");
+    let cName = header.indexOf("獎項名稱");
+    let cNote = header.indexOf("備註");
+    if (cId < 0) cId = 0;
+    if (cName < 0) cName = 1;
+    if (cNote < 0) cNote = 2;
+
+    for (let r = 1; r < prizeData.length; r++) {
+      if (normalizeId(prizeData[r][cId]) === empId) {
+        prizes.push({
+          name: prizeData[r][cName] || "",
+          note: prizeData[r][cNote] || ""
+        });
+      }
+    }
+  }
+
+  return json({success: true, name, dept, deptCode, prizes});
+}
+
+function getStats() {
+  const sheet = getEmpSheet();
+  if (!sheet) return json({total: 0, checked: 0, rate: 0});
+
+  const data = sheet.getDataRange().getValues();
+  let total = 0;
+  let checked = 0;
+
+  for (let i = 1; i < data.length; i++) {
+    if (!normalizeId(data[i][COL_ID])) continue; // 略過空白列
+    total++;
+    if (isChecked(data[i][COL_CHECKED])) checked++;
+  }
+
+  return json({
+    total,
+    checked,
+    rate: total ? Math.round(checked / total * 1000) / 10 : 0
+  });
+}
+
+// 後台：回傳全部員工的報到狀況與統計
+function getAdminData(key) {
+  if (String(key == null ? "" : key).trim() !== ADMIN_KEY) {
+    return json({success: false, message: "管理密碼錯誤"});
+  }
+
+  const sheet = getEmpSheet();
+  if (!sheet) return json({success: false, message: "找不到員工名單"});
+
+  const tz = "Asia/Taipei";
+  const data = sheet.getDataRange().getValues();
+  const employees = [];
+  let checked = 0;
+
+  for (let i = 1; i < data.length; i++) {
+    const id = normalizeId(data[i][COL_ID]);
+    if (!id) continue; // 略過空白列
+    const done = isChecked(data[i][COL_CHECKED]);
+    if (done) checked++;
+
+    let t = data[i][COL_TIME];
+    let timeStr = "";
+    if (t instanceof Date && !isNaN(t.getTime())) {
+      timeStr = Utilities.formatDate(t, tz, "yyyy/MM/dd HH:mm:ss");
+    } else if (t !== "" && t != null) {
+      const d = new Date(t);
+      timeStr = isNaN(d.getTime()) ? String(t) : Utilities.formatDate(d, tz, "yyyy/MM/dd HH:mm:ss");
+    }
+
+    employees.push({
+      empId: id,
+      name: data[i][COL_NAME] == null ? "" : String(data[i][COL_NAME]),
+      dept: data[i][COL_DEPT] == null ? "" : String(data[i][COL_DEPT]),
+      deptCode: data[i][COL_DEPT_CODE] == null ? "" : String(data[i][COL_DEPT_CODE]),
+      checked: done,
+      checkinTime: timeStr
+    });
+  }
+
+  const total = employees.length;
+  return json({
+    success: true,
+    generatedAt: Utilities.formatDate(new Date(), tz, "yyyy/MM/dd HH:mm:ss"),
+    summary: {
+      total: total,
+      checked: checked,
+      unchecked: total - checked,
+      rate: total ? Math.round(checked / total * 1000) / 10 : 0
+    },
+    employees: employees
+  });
+}
+
+// 查詢報到狀況（唯讀，不會寫入任何資料）
+function checkStatus(empId) {
+  if (!empId) return json({success: false, message: "請輸入工號"});
+
+  const sheet = getEmpSheet();
+  if (!sheet) return json({success: false, message: "找不到員工名單"});
+
+  const data = sheet.getDataRange().getValues();
+  const i = findEmpRow(data, empId);
+  if (i < 0) return json({success: false, field: "empId", message: "工號錯誤：查無此工號，請確認後再試"});
+
+  const tz = "Asia/Taipei";
+  let t = data[i][COL_TIME];
+  let timeStr = "";
+  if (t instanceof Date && !isNaN(t.getTime())) {
+    timeStr = Utilities.formatDate(t, tz, "yyyy/MM/dd HH:mm:ss");
+  } else if (t !== "" && t != null) {
+    const d = new Date(t);
+    timeStr = isNaN(d.getTime()) ? String(t) : Utilities.formatDate(d, tz, "yyyy/MM/dd HH:mm:ss");
+  }
+
+  return json({
+    success: true,
+    empId: normalizeId(data[i][COL_ID]),
+    name: data[i][COL_NAME] == null ? "" : String(data[i][COL_NAME]),
+    dept: data[i][COL_DEPT] == null ? "" : String(data[i][COL_DEPT]),
+    deptCode: data[i][COL_DEPT_CODE] == null ? "" : String(data[i][COL_DEPT_CODE]),
+    checked: isChecked(data[i][COL_CHECKED]),
+    checkTime: timeStr
+  });
+}
+
+function prizeCellText(v) {
+  if (v == null) return "";
+  if (typeof v === "number" && isFinite(v)) {
+    if (Math.abs(v - Math.round(v)) < 1e-9) return String(Math.round(v));
+    return String(v);
+  }
+  return String(v).trim();
+}
+
+function normalizePrizeRow(row) {
+  let id = "";
+  let name = "";
+  let note = "";
+  if (Array.isArray(row)) {
+    id = row[0];
+    name = row[1];
+    note = row[2];
+  } else if (row && typeof row === "object") {
+    id = row.empId != null ? row.empId : row["工號"];
+    name = row.prizeName != null ? row.prizeName : row["獎項名稱"];
+    note = row.note != null ? row.note : row["備註"];
+  }
+  return [prizeCellText(id), prizeCellText(name), prizeCellText(note)];
+}
+
+// 後台：覆寫中獎名單（需管理密碼）
+function uploadPrizes(body) {
+  const key = body && body.key;
+  if (String(key == null ? "" : key).trim() !== ADMIN_KEY) {
+    return json({success: false, message: "管理密碼錯誤"});
+  }
+
+  const rowsIn = body && body.rows;
+  if (!Array.isArray(rowsIn) || !rowsIn.length) {
+    return json({success: false, message: "缺少中獎名單資料"});
+  }
+  if (rowsIn.length > 5000) {
+    return json({success: false, message: "中獎名單筆數過多"});
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sheet = getPrizeSheet();
+    if (!sheet) return json({success: false, message: "找不到工作表：中獎名單"});
+
+    const values = [["工號", "獎項名稱", "備註"]];
+    let filledCount = 0;
+    for (let i = 0; i < rowsIn.length; i++) {
+      const row = normalizePrizeRow(rowsIn[i]);
+      if (row[0]) filledCount++;
+      values.push(row);
+    }
+
+    sheet.clearContents();
+    const range = sheet.getRange(1, 1, values.length, 3);
+    // 工號欄強制純文字，避免短工號或前導格式被試算表改寫
+    sheet.getRange(1, 1, values.length, 1).setNumberFormat("@");
+    range.setNumberFormat("@");
+    range.setValues(values);
+    SpreadsheetApp.flush();
+
+    return json({
+      success: true,
+      totalRows: rowsIn.length,
+      filledCount: filledCount
+    });
+  } catch (err) {
+    return json({success: false, message: "寫入中獎名單失敗"});
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function json(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
