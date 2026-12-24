@@ -69,6 +69,17 @@
   .bar > span { display: block; height: 100%; background: var(--gold); }
   .result { margin-top: 16px; padding: 14px; border-radius: 12px; display: none; }
   .result.error { background: #ffebee; color: #b71c1c; display: block; }
+  .result.ok { background: #e8f5e9; color: #1b5e20; display: block; }
+  .result.warn { background: #fff8e1; color: #7a5b00; display: block; }
+  .upload-hint { color: var(--muted); font-size: 13px; margin: 8px 0 4px; line-height: 1.55; }
+  .upload-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .preview-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0; }
+  .preview-stats .stat-item { background: #f0f4f8; border-radius: 10px; padding: 10px 8px; }
+  .preview-table { max-height: 320px; overflow: auto; margin-top: 8px; }
+  input[type=file] { padding: 10px 12px; }
+  @media (max-width: 640px) {
+    .preview-stats { grid-template-columns: 1fr 1fr; }
+  }
   .footer { text-align: center; color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 20px; }
   .loading { text-align: center; color: var(--muted); margin: 10px 0; display: none; }
   .auto { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 4px; }
@@ -129,6 +140,42 @@
         </div>
       </div>
       <div class="meta">檔案包含兩個工作表：報到明細、部門統計。時間為台灣時間。</div>
+    </div>
+
+    <div class="card" id="prizeUploadCard">
+      <h3>上傳中獎名單（Excel）</h3>
+      <p class="upload-hint">可上傳活動現場 9 欄中獎 Excel，或已整理好的 3 欄名單（工號、獎項名稱、備註）。檔案會在瀏覽器解析後寫入雲端，工作人員只需使用本頁管理密碼，不必登入 Google 帳號或開啟試算表。上傳會覆寫目前的雲端中獎名單。</p>
+      <label for="prizeFile">選擇檔案（.xlsx / .xls / .csv）</label>
+      <input type="file" id="prizeFile" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" onchange="onPrizeFileSelected()">
+      <div class="loading" id="prizeParseLoading">解析中...</div>
+      <div id="prizeParseResult" class="result"></div>
+      <div id="prizePreview" style="display:none">
+        <div class="preview-stats">
+          <div class="stat-item"><div class="stat-num" id="pFormat">-</div><div class="stat-label">偵測格式</div></div>
+          <div class="stat-item"><div class="stat-num" id="pTotal">-</div><div class="stat-label">獎項列數</div></div>
+          <div class="stat-item ok"><div class="stat-num" id="pFilled">-</div><div class="stat-label">已抽出</div></div>
+          <div class="stat-item no"><div class="stat-num" id="pBlank">-</div><div class="stat-label">空白名額</div></div>
+        </div>
+        <div id="prizeDupWarn" class="result warn" style="display:none"></div>
+        <div class="meta" id="prizePreviewCount" style="margin-bottom:8px"></div>
+        <div class="table-wrap preview-table">
+          <table id="prizePreviewTable">
+            <thead><tr>
+              <th class="num">#</th>
+              <th>工號</th>
+              <th>獎項名稱</th>
+              <th>備註</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="upload-actions">
+          <button id="uploadPrizeBtn" onclick="uploadPrizeList()">確認覆寫並上傳中獎名單</button>
+          <button class="outline" type="button" onclick="resetPrizeUpload()">清除預覽</button>
+        </div>
+      </div>
+      <div class="loading" id="prizeUploadLoading">正在上傳中獎名單...</div>
+      <div id="prizeUploadResult" class="result"></div>
     </div>
 
     <div class="card">
@@ -244,6 +291,7 @@ function logout() {
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
   document.getElementById("autoRefresh").checked = false;
   document.getElementById("keyInput").value = "";
+  resetPrizeUpload();
   showLogin("");
 }
 
@@ -421,6 +469,364 @@ function exportExcel(mode) {
   const stamp = `${tp.getFullYear()}${pad2(tp.getMonth() + 1)}${pad2(tp.getDate())}_${pad2(tp.getHours())}${pad2(tp.getMinutes())}`;
   const fname = `敬鵬尾牙_${onlyUnchecked ? "未報到名單" : "報到狀況"}_${stamp}.xlsx`;
   XLSX.writeFile(wb, fname);
+}
+
+let prizeRows = [];
+let prizeFormatLabel = "";
+
+function cellText(v) {
+  if (v == null) return "";
+  if (typeof v === "number" && isFinite(v)) {
+    if (Math.abs(v - Math.round(v)) < 1e-9) return String(Math.round(v));
+    return String(v);
+  }
+  return String(v).replace(/^\uFEFF/, "").trim();
+}
+
+function normalizeHeader(v) {
+  return cellText(v).replace(/\s+/g, "");
+}
+
+function rowIsEmpty(row) {
+  if (!row || !row.length) return true;
+  for (let i = 0; i < row.length; i++) {
+    if (cellText(row[i])) return false;
+  }
+  return true;
+}
+
+function pickPrizeCategory(a, b) {
+  const left = cellText(a);
+  const right = cellText(b);
+  if (!left) return right;
+  if (!right) return left;
+  if (left === right) return left;
+  if (right.indexOf(left) !== -1) return right;
+  if (left.indexOf(right) !== -1) return left;
+  return right;
+}
+
+function buildPrizeName(a, b, c) {
+  const cat = pickPrizeCategory(a, b);
+  const item = cellText(c);
+  if (cat && item) {
+    if (cat === item) return cat;
+    return cat + " " + item;
+  }
+  return cat || item;
+}
+
+function looksLikeNineColHeader(row) {
+  const headers = (row || []).map(normalizeHeader);
+  const hasPrizeType = headers.some(h => h.indexOf("獎別") !== -1);
+  const hasPrize = headers.some(h => h === "獎項");
+  const hasNo = headers.some(h => h === "NO" || h === "ＮＯ");
+  const hasId = headers.some(h => h === "工號");
+  return (hasPrizeType && hasId) || (hasPrize && hasNo && hasId) || (hasPrizeType && hasPrize);
+}
+
+function looksLikeThreeColHeader(row) {
+  const headers = (row || []).map(normalizeHeader);
+  const hasId = headers.indexOf("工號") !== -1;
+  const hasName = headers.indexOf("獎項名稱") !== -1 || headers.indexOf("獎項") !== -1;
+  const hasNineHints = headers.some(h => h.indexOf("獎別") !== -1) || headers.indexOf("NO") !== -1 || headers.indexOf("姓名") !== -1;
+  return hasId && hasName && !hasNineHints;
+}
+
+function findHeaderRow(aoa, predicate) {
+  const max = Math.min(aoa.length, 15);
+  for (let i = 0; i < max; i++) {
+    if (predicate(aoa[i] || [])) return i;
+  }
+  return -1;
+}
+
+function detectPrizeFormat(aoa) {
+  const nineHeader = findHeaderRow(aoa, looksLikeNineColHeader);
+  if (nineHeader >= 0) return { format: "nine", headerRow: nineHeader };
+  const threeHeader = findHeaderRow(aoa, looksLikeThreeColHeader);
+  if (threeHeader >= 0) return { format: "three", headerRow: threeHeader };
+
+  let maxCols = 0;
+  aoa.slice(0, 20).forEach(r => { if (r && r.length > maxCols) maxCols = r.length; });
+  if (maxCols >= 8) return { format: "nine", headerRow: -1 };
+  return { format: "three", headerRow: -1 };
+}
+
+function colIndex(headers, names, fallback) {
+  for (let i = 0; i < names.length; i++) {
+    const idx = headers.indexOf(names[i]);
+    if (idx >= 0) return idx;
+  }
+  return fallback;
+}
+
+function parseNineCol(aoa, headerRow) {
+  let cA = 0, cB = 1, cC = 2, cE = 4, cI = 8;
+  let start = 0;
+  if (headerRow >= 0) {
+    const headers = (aoa[headerRow] || []).map(normalizeHeader);
+    const prizeIdx = [];
+    headers.forEach((h, i) => { if (h.indexOf("獎別") !== -1) prizeIdx.push(i); });
+    if (prizeIdx.length >= 2) { cA = prizeIdx[0]; cB = prizeIdx[1]; }
+    else if (prizeIdx.length === 1) { cA = prizeIdx[0]; cB = prizeIdx[0]; }
+    cC = colIndex(headers, ["獎項"], 2);
+    cE = colIndex(headers, ["工號"], 4);
+    const noteIdx = colIndex(headers, ["備註", "兌獎說明", "說明"], -1);
+    cI = noteIdx >= 0 ? noteIdx : 8;
+    start = headerRow + 1;
+  }
+  const rows = [];
+  for (let r = start; r < aoa.length; r++) {
+    const row = aoa[r] || [];
+    if (rowIsEmpty(row)) continue;
+    if (looksLikeNineColHeader(row) || looksLikeThreeColHeader(row)) continue;
+    const empId = cellText(row[cE]);
+    const prizeName = buildPrizeName(row[cA], row[cB], row[cC]);
+    const note = cellText(row[cI] != null ? row[cI] : row[8]);
+    if (!empId && !prizeName && !note) continue;
+    rows.push([empId, prizeName, note]);
+  }
+  return rows;
+}
+
+function parseThreeCol(aoa, headerRow) {
+  let cId = 0, cName = 1, cNote = 2;
+  let start = 0;
+  if (headerRow >= 0) {
+    const headers = (aoa[headerRow] || []).map(normalizeHeader);
+    cId = colIndex(headers, ["工號"], 0);
+    cName = colIndex(headers, ["獎項名稱", "獎項"], 1);
+    cNote = colIndex(headers, ["備註"], 2);
+    start = headerRow + 1;
+  }
+  const rows = [];
+  for (let r = start; r < aoa.length; r++) {
+    const row = aoa[r] || [];
+    if (rowIsEmpty(row)) continue;
+    if (looksLikeThreeColHeader(row) || looksLikeNineColHeader(row)) continue;
+    const empId = cellText(row[cId]);
+    const prizeName = cellText(row[cName]);
+    const note = cellText(row[cNote]);
+    if (!empId && !prizeName && !note) continue;
+    rows.push([empId, prizeName, note]);
+  }
+  return rows;
+}
+
+function analyzePrizeRows(rows) {
+  const filledIds = [];
+  rows.forEach(r => { if (r[0]) filledIds.push(r[0]); });
+  const counts = {};
+  filledIds.forEach(id => { counts[id] = (counts[id] || 0) + 1; });
+  const duplicates = Object.keys(counts).filter(k => counts[k] > 1).sort();
+  return {
+    total: rows.length,
+    filled: filledIds.length,
+    blank: rows.length - filledIds.length,
+    duplicates: duplicates
+  };
+}
+
+function workbookToAoa(wb) {
+  const names = wb.SheetNames || [];
+  let fallback = [];
+  for (let i = 0; i < names.length; i++) {
+    const ws = wb.Sheets[names[i]];
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "", blankrows: false });
+    if (!fallback.length) fallback = aoa;
+    const detected = detectPrizeFormat(aoa);
+    if (detected.headerRow >= 0) return aoa;
+  }
+  return fallback;
+}
+
+function parsePrizeAoa(aoa) {
+  const detected = detectPrizeFormat(aoa);
+  const rows = detected.format === "nine" ? parseNineCol(aoa, detected.headerRow) : parseThreeCol(aoa, detected.headerRow);
+  return {
+    format: detected.format,
+    formatLabel: detected.format === "nine" ? "9 欄活動名單" : "3 欄標準名單",
+    rows: rows,
+    stats: analyzePrizeRows(rows)
+  };
+}
+
+function showPrizeMessage(el, kind, msg) {
+  el.className = "result " + kind;
+  el.textContent = msg;
+  el.style.display = "block";
+}
+
+function hidePrizeMessage(el) {
+  el.style.display = "none";
+  el.textContent = "";
+}
+
+function resetPrizeUpload() {
+  prizeRows = [];
+  prizeFormatLabel = "";
+  const file = document.getElementById("prizeFile");
+  if (file) file.value = "";
+  const preview = document.getElementById("prizePreview");
+  if (preview) preview.style.display = "none";
+  const dup = document.getElementById("prizeDupWarn");
+  if (dup) { dup.style.display = "none"; dup.textContent = ""; }
+  const parseLoading = document.getElementById("prizeParseLoading");
+  if (parseLoading) parseLoading.style.display = "none";
+  const uploadLoading = document.getElementById("prizeUploadLoading");
+  if (uploadLoading) uploadLoading.style.display = "none";
+  const parseResult = document.getElementById("prizeParseResult");
+  if (parseResult) hidePrizeMessage(parseResult);
+  const uploadResult = document.getElementById("prizeUploadResult");
+  if (uploadResult) hidePrizeMessage(uploadResult);
+  const tbody = document.querySelector("#prizePreviewTable tbody");
+  if (tbody) tbody.innerHTML = "";
+}
+
+function renderPrizePreview(parsed) {
+  prizeRows = parsed.rows;
+  prizeFormatLabel = parsed.formatLabel;
+  const stats = parsed.stats;
+  document.getElementById("pFormat").textContent = parsed.format === "nine" ? "9欄" : "3欄";
+  document.getElementById("pTotal").textContent = stats.total;
+  document.getElementById("pFilled").textContent = stats.filled;
+  document.getElementById("pBlank").textContent = stats.blank;
+  document.getElementById("prizePreviewCount").textContent =
+    "偵測為「" + parsed.formatLabel + "」，轉換後共 " + stats.total + " 筆。下方為即將上傳的 3 欄預覽。";
+  document.querySelector("#prizePreviewTable tbody").innerHTML = parsed.rows.map((r, i) => `<tr>
+    <td class="num">${i + 1}</td>
+    <td>${esc(r[0])}</td>
+    <td>${esc(r[1])}</td>
+    <td>${esc(r[2])}</td>
+  </tr>`).join("");
+  const dup = document.getElementById("prizeDupWarn");
+  if (stats.duplicates.length) {
+    dup.className = "result warn";
+    dup.style.display = "block";
+    dup.textContent = "發現重複工號 " + stats.duplicates.length + " 組：" + stats.duplicates.join("、") + "。請確認是否為同一人重複中獎。";
+  } else {
+    dup.style.display = "none";
+    dup.textContent = "";
+  }
+  document.getElementById("prizePreview").style.display = "block";
+  document.getElementById("uploadPrizeBtn").disabled = !parsed.rows.length;
+}
+
+function decodeCsvBuffer(buf) {
+  const bytes = new Uint8Array(buf);
+  if (bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+  const utf8 = new TextDecoder("utf-8").decode(bytes);
+  const utf8Bad = utf8.indexOf("\uFFFD") !== -1;
+  if (!utf8Bad) return utf8;
+  try {
+    return new TextDecoder("big5").decode(bytes);
+  } catch (e) {
+    return utf8;
+  }
+}
+
+async function readPrizeWorkbook(file) {
+  const buf = await file.arrayBuffer();
+  const name = String(file.name || "").toLowerCase();
+  if (name.endsWith(".csv")) {
+    return XLSX.read(decodeCsvBuffer(buf), { type: "string", raw: false });
+  }
+  return XLSX.read(buf, { type: "array", cellDates: false, raw: false });
+}
+
+async function onPrizeFileSelected() {
+  const input = document.getElementById("prizeFile");
+  const file = input.files && input.files[0];
+  const parseResult = document.getElementById("prizeParseResult");
+  const uploadResult = document.getElementById("prizeUploadResult");
+  hidePrizeMessage(parseResult);
+  hidePrizeMessage(uploadResult);
+  document.getElementById("prizePreview").style.display = "none";
+  prizeRows = [];
+  if (!file) return;
+  if (typeof XLSX === "undefined") {
+    showPrizeMessage(parseResult, "error", "Excel 元件載入失敗，請確認網路後重新整理頁面");
+    return;
+  }
+  const loading = document.getElementById("prizeParseLoading");
+  loading.style.display = "block";
+  try {
+    const wb = await readPrizeWorkbook(file);
+    const aoa = workbookToAoa(wb);
+    const parsed = parsePrizeAoa(aoa);
+    if (!parsed.rows.length) {
+      showPrizeMessage(parseResult, "error", "無法辨識中獎名單內容，請確認檔案為 9 欄活動格式或 3 欄（工號、獎項名稱、備註）格式");
+      return;
+    }
+    renderPrizePreview(parsed);
+    showPrizeMessage(parseResult, "ok", "已解析「" + file.name + "」：共 " + parsed.stats.total + " 筆，已抽出 " + parsed.stats.filled + " 筆，空白名額 " + parsed.stats.blank + " 筆。");
+  } catch (e) {
+    showPrizeMessage(parseResult, "error", "檔案解析失敗，請確認為 .xlsx / .xls / .csv 後再試");
+  } finally {
+    loading.style.display = "none";
+  }
+}
+
+async function postPrizeUpload(payload) {
+  const res = await fetch(SCRIPT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  });
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new Error("後端回應格式錯誤");
+  }
+}
+
+async function uploadPrizeList() {
+  if (!adminKey) { showLogin("請先登入後台"); return; }
+  if (!prizeRows.length) { alert("請先選擇並解析中獎名單檔案"); return; }
+  const stats = analyzePrizeRows(prizeRows);
+  const dupNote = stats.duplicates.length ? "\n注意：預覽中有重複工號。" : "";
+  const ok = confirm(
+    "即將覆寫雲端中獎名單。\n格式：" + prizeFormatLabel +
+    "\n獎項列數：" + stats.total +
+    "\n已抽出：" + stats.filled +
+    "\n空白名額：" + stats.blank +
+    dupNote +
+    "\n\n此操作無法復原，確定上傳？"
+  );
+  if (!ok) return;
+
+  const btn = document.getElementById("uploadPrizeBtn");
+  const loading = document.getElementById("prizeUploadLoading");
+  const result = document.getElementById("prizeUploadResult");
+  btn.disabled = true;
+  loading.style.display = "block";
+  hidePrizeMessage(result);
+  try {
+    const data = await postPrizeUpload({
+      action: "uploadPrizes",
+      key: adminKey,
+      rows: prizeRows
+    });
+    if (!data || !data.success) {
+      if (data && data.message === "管理密碼錯誤") {
+        logout();
+        showLogin("管理密碼已變更或錯誤，請重新登入");
+        return;
+      }
+      showPrizeMessage(result, "error", (data && data.message) || "上傳失敗，請稍後再試");
+      return;
+    }
+    showPrizeMessage(result, "ok", "上傳成功：已寫入 " + data.totalRows + " 筆，其中已抽出 " + data.filledCount + " 筆。");
+  } catch (e) {
+    showPrizeMessage(result, "error", "連線失敗，請稍後再試。若後端尚未重新部署新版 Apps Script，請先完成部署。");
+  } finally {
+    btn.disabled = false;
+    loading.style.display = "none";
+  }
 }
 
 // 同一分頁階段內記住密碼
