@@ -143,6 +143,13 @@
     </div>
 
     <div class="card" id="prizeUploadCard">
+      <div class="toolbar">
+        <h3>中獎名單</h3>
+        <div class="btns">
+          <button id="exportPrizesBtn" onclick="exportPrizeList()">匯出中獎名單</button>
+        </div>
+      </div>
+      <div class="meta" style="margin-bottom:12px">匯出欄位：工號、姓名、部門、課別、部門代號、獎項名稱、備註。含尚未抽出的空白名額。</div>
       <h3>上傳中獎名單（Excel）</h3>
       <p class="upload-hint">可上傳活動現場 9 欄中獎 Excel，或已整理好的 3 欄名單（工號、獎項名稱、備註）。檔案會在瀏覽器解析後寫入雲端，工作人員只需使用本頁管理密碼，不必登入 Google 帳號或開啟試算表。上傳會覆寫目前的雲端中獎名單。</p>
       <label for="prizeFile">選擇檔案（.xlsx / .xls / .csv）</label>
@@ -193,7 +200,7 @@
     <div class="card">
       <h3>報到明細</h3>
       <div class="filters">
-        <input type="text" id="search" placeholder="搜尋工號或姓名" autocomplete="off" oninput="renderList()">
+        <input type="text" id="search" placeholder="搜尋工號、姓名、部門或課別" autocomplete="off" oninput="renderList()">
         <select id="statusFilter" onchange="renderList()">
           <option value="all">全部</option>
           <option value="checked">已報到</option>
@@ -211,6 +218,7 @@
             <th onclick="sortBy('empId')">工號</th>
             <th onclick="sortBy('name')">姓名</th>
             <th onclick="sortBy('dept')">部門</th>
+            <th onclick="sortBy('section')">課別</th>
             <th onclick="sortBy('deptCode')">部門代號</th>
             <th onclick="sortBy('checked')">報到狀態</th>
             <th onclick="sortBy('checkinTime')">報到時間</th>
@@ -230,6 +238,7 @@ const STORE_KEY = "jp_admin_key";
 
 let adminKey = "";
 let employees = [];
+let prizes = [];
 let summary = null;
 let generatedAt = "";
 let autoTimer = null;
@@ -287,6 +296,7 @@ async function login() {
 function logout() {
   adminKey = "";
   employees = [];
+  prizes = [];
   try { sessionStorage.removeItem(STORE_KEY); } catch (e) {}
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
   document.getElementById("autoRefresh").checked = false;
@@ -320,7 +330,19 @@ async function loadData(silent) {
 }
 
 function applyData(data) {
-  employees = (data.employees || []).map((e, i) => Object.assign({idx: i + 1}, e));
+  employees = (data.employees || []).map((e, i) => Object.assign({}, e, {
+    idx: i + 1,
+    section: e.section == null ? "" : String(e.section)
+  }));
+  prizes = Array.isArray(data.prizes) ? data.prizes.map(p => ({
+    empId: p.empId == null ? "" : String(p.empId),
+    name: p.name == null ? "" : String(p.name),
+    dept: p.dept == null ? "" : String(p.dept),
+    section: p.section == null ? "" : String(p.section),
+    deptCode: p.deptCode == null ? "" : String(p.deptCode),
+    prize: p.prize == null ? "" : String(p.prize),
+    note: p.note == null ? "" : String(p.note)
+  })) : [];
   summary = data.summary || null;
   generatedAt = data.generatedAt || "";
   renderSummary();
@@ -391,7 +413,13 @@ function filteredList() {
   const st = document.getElementById("statusFilter").value;
   const dk = document.getElementById("deptFilter").value;
   let list = employees.filter(e => {
-    if (q && !(String(e.empId).toUpperCase().includes(q) || String(e.name).toUpperCase().includes(q))) return false;
+    if (q && !(
+      String(e.empId).toUpperCase().includes(q) ||
+      String(e.name).toUpperCase().includes(q) ||
+      String(e.dept || "").toUpperCase().includes(q) ||
+      String(e.section || "").toUpperCase().includes(q) ||
+      String(e.deptCode || "").toUpperCase().includes(q)
+    )) return false;
     if (st === "checked" && !e.checked) return false;
     if (st === "unchecked" && e.checked) return false;
     if (dk && ((e.dept || "") + "|" + (e.deptCode || "")) !== dk) return false;
@@ -421,6 +449,7 @@ function renderList() {
     <td>${esc(e.empId)}</td>
     <td>${esc(e.name)}</td>
     <td>${esc(e.dept)}</td>
+    <td>${esc(e.section)}</td>
     <td>${esc(e.deptCode)}</td>
     <td><span class="tag ${e.checked ? "yes" : "no"}">${e.checked ? "已報到" : "未報到"}</span></td>
     <td>${esc(e.checkinTime)}</td>
@@ -436,8 +465,8 @@ function exportExcel(mode) {
 
   const onlyUnchecked = mode === "unchecked";
   const rows = employees.filter(e => !onlyUnchecked || !e.checked);
-  const detail = [["序號", "工號", "姓名", "部門", "部門代號", "報到狀態", "報到時間"]];
-  rows.forEach((e, i) => detail.push([i + 1, e.empId, e.name, e.dept, e.deptCode, e.checked ? "已報到" : "未報到", e.checkinTime || ""]));
+  const detail = [["序號", "工號", "姓名", "部門", "課別", "部門代號", "報到狀態", "報到時間"]];
+  rows.forEach((e, i) => detail.push([i + 1, e.empId, e.name, e.dept, e.section || "", e.deptCode, e.checked ? "已報到" : "未報到", e.checkinTime || ""]));
 
   // 部門統計：僅未報到匯出時，仍列出全部部門的整體狀況
   const stats = [["部門", "部門代號", "應到", "已到", "未到", "報到率"]];
@@ -449,10 +478,10 @@ function exportExcel(mode) {
   const ws1 = XLSX.utils.aoa_to_sheet(detail);
   // 工號、部門代號強制為文字，避免 6000 等被轉成數字或遺失格式
   for (let r = 1; r < detail.length; r++) {
-    ["B", "E"].forEach(col => { const c = ws1[col + (r + 1)]; if (c) { c.t = "s"; c.v = String(c.v); c.z = "@"; } });
+    ["B", "F"].forEach(col => { const c = ws1[col + (r + 1)]; if (c) { c.t = "s"; c.v = String(c.v); c.z = "@"; } });
   }
-  ws1["!cols"] = [{wch: 6}, {wch: 12}, {wch: 10}, {wch: 12}, {wch: 10}, {wch: 10}, {wch: 20}];
-  ws1["!autofilter"] = {ref: "A1:G" + detail.length};
+  ws1["!cols"] = [{wch: 6}, {wch: 12}, {wch: 10}, {wch: 12}, {wch: 14}, {wch: 10}, {wch: 10}, {wch: 20}];
+  ws1["!autofilter"] = {ref: "A1:H" + detail.length};
   XLSX.utils.book_append_sheet(wb, ws1, onlyUnchecked ? "未報到明細" : "報到明細");
 
   const ws2 = XLSX.utils.aoa_to_sheet(stats);
@@ -469,6 +498,57 @@ function exportExcel(mode) {
   const stamp = `${tp.getFullYear()}${pad2(tp.getMonth() + 1)}${pad2(tp.getDate())}_${pad2(tp.getHours())}${pad2(tp.getMinutes())}`;
   const fname = `敬鵬尾牙_${onlyUnchecked ? "未報到名單" : "報到狀況"}_${stamp}.xlsx`;
   XLSX.writeFile(wb, fname);
+}
+
+async function exportPrizeList() {
+  if (!adminKey) { showLogin("請先登入後台"); return; }
+  if (typeof XLSX === "undefined") { alert("Excel 元件載入失敗，請確認網路後重新整理頁面"); return; }
+
+  const btn = document.getElementById("exportPrizesBtn");
+  btn.disabled = true;
+  try {
+    const data = await fetchAdmin(adminKey);
+    if (!data.success) {
+      if (data.message === "管理密碼錯誤") { logout(); showLogin("管理密碼已變更或錯誤，請重新登入"); return; }
+      alert(data.message || "載入中獎名單失敗");
+      return;
+    }
+    applyData(data);
+    if (!Array.isArray(data.prizes)) {
+      alert("後端尚未回傳中獎名單，請先重新部署 Apps Script 後再匯出");
+      return;
+    }
+    if (!prizes.length) { alert("目前沒有中獎名單可匯出"); return; }
+
+    const rows = [["工號", "姓名", "部門", "課別", "部門代號", "獎項名稱", "備註"]];
+    prizes.forEach(p => rows.push([
+      p.empId || "",
+      p.name || "",
+      p.dept || "",
+      p.section || "",
+      p.deptCode || "",
+      p.prize || "",
+      p.note || ""
+    ]));
+
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    for (let r = 1; r < rows.length; r++) {
+      ["A", "E"].forEach(col => { const c = ws[col + (r + 1)]; if (c) { c.t = "s"; c.v = String(c.v); c.z = "@"; } });
+    }
+    ws["!cols"] = [{wch: 12}, {wch: 10}, {wch: 12}, {wch: 14}, {wch: 10}, {wch: 16}, {wch: 36}];
+    ws["!autofilter"] = {ref: "A1:G" + rows.length};
+    XLSX.utils.book_append_sheet(wb, ws, "中獎名單");
+
+    const now = new Date();
+    const tp = new Date(now.getTime() + (now.getTimezoneOffset() + 480) * 60000);
+    const stamp = `${tp.getFullYear()}${pad2(tp.getMonth() + 1)}${pad2(tp.getDate())}_${pad2(tp.getHours())}${pad2(tp.getMinutes())}`;
+    XLSX.writeFile(wb, `敬鵬尾牙_中獎名單_${stamp}.xlsx`);
+  } catch (e) {
+    alert("連線失敗，請稍後再試");
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 let prizeRows = [];
@@ -821,6 +901,7 @@ async function uploadPrizeList() {
       return;
     }
     showPrizeMessage(result, "ok", "上傳成功：已寫入 " + data.totalRows + " 筆，其中已抽出 " + data.filledCount + " 筆。");
+    await loadData(true);
   } catch (e) {
     showPrizeMessage(result, "error", "連線失敗，請稍後再試。若後端尚未重新部署新版 Apps Script，請先完成部署。");
   } finally {
