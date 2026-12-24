@@ -277,13 +277,35 @@ function translatePrize(s) {
       return PRIZE_RANK[m[1]][LANG] + " " + moneyText(amount);
     }
   }
-  m = t.match(/^請於\s*(\d{1,2}:\d{2})\s*前領取[，,]\s*否則視同放棄[。.]?$/);
-  if (m) {
-    if (LANG === "th") return "กรุณารับรางวัลก่อนเวลา " + m[1] + " น. มิฉะนั้นจะถือว่าสละสิทธิ์";
-    if (LANG === "vi") return "Vui lòng nhận thưởng trước " + m[1] + ", nếu không sẽ bị xem là từ bỏ.";
-    return "Please collect your prize before " + m[1] + "; otherwise it will be deemed forfeited.";
-  }
   return "";
+}
+
+// 兌獎提示（備註）：辨識「請於 HH:MM 前完成兌獎，逾時視同放棄！」及其標點／空白變體，並保留時間
+function extractClaimDeadline(note) {
+  const t = String(note == null ? "" : note).trim();
+  if (!t) return null;
+  let m = t.match(/^請於\s*(\d{1,2})\s*[:：]\s*(\d{2})\s*前\s*完成兌獎\s*[，,]\s*逾時視同放棄\s*[！!]?\s*$/);
+  if (m) return { time: m[1] + ":" + m[2], kind: "claim" };
+  m = t.match(/^請於\s*(\d{1,2})\s*[:：]\s*(\d{2})\s*前\s*領取\s*[，,]\s*否則視同放棄\s*[。．.]?\s*$/);
+  if (m) return { time: m[1] + ":" + m[2], kind: "collect" };
+  return null;
+}
+function translatePrizeNote(note) {
+  const original = String(note == null ? "" : note);
+  const trimmed = original.trim();
+  if (!trimmed) return "";
+  if (LANG === "zh") return trimmed;
+  const hit = extractClaimDeadline(trimmed);
+  if (!hit) return trimmed; // 無法辨識的自訂備註保留原文
+  const time = hit.time;
+  if (hit.kind === "collect") {
+    if (LANG === "th") return "กรุณารับรางวัลก่อนเวลา " + time + " น. มิฉะนั้นจะถือว่าสละสิทธิ์";
+    if (LANG === "vi") return "Vui lòng nhận thưởng trước " + time + ", nếu không sẽ bị xem là từ bỏ.";
+    return "Please collect your prize before " + time + "; otherwise it will be deemed forfeited.";
+  }
+  if (LANG === "th") return "กรุณารับรางวัลก่อน " + time + " น. หากเลยเวลาจะถือว่าสละสิทธิ์!";
+  if (LANG === "vi") return "Vui lòng nhận giải trước " + time + ", quá giờ sẽ coi như từ bỏ!";
+  return "Please claim your prize before " + time + ". Unclaimed prizes after the deadline will be forfeited.";
 }
 
 const LANGS = ["zh", "th", "en", "vi"];
@@ -375,15 +397,15 @@ function whoLine(data) {
 // 記住最後一次顯示的結果，切換語系時重新顯示
 let lastQuery = null;
 
-// 獎項名稱／備註：中文原文一定顯示；非中文時，能可靠翻譯的另外附上譯文
+// 獎項名稱：中文原文一定顯示；非中文時，能可靠翻譯的另外附上譯文
+// 備註：能辨識的兌獎提示依目前語系顯示；無法辨識則保留原文
 function prizeBlock(p) {
   const nameTr = translatePrize(p.name);
-  const noteTr = p.note ? translatePrize(p.note) : "";
+  const noteText = p.note ? translatePrizeNote(p.note) : "";
   return `<div class="prize-item">
           <div class="prize-name">${esc(p.name)}</div>
           ${nameTr ? `<div class="prize-tr">${esc(nameTr)}</div>` : ""}
-          ${p.note ? `<div class="prize-note">${esc(p.note)}</div>` : ""}
-          ${noteTr ? `<div class="prize-note-tr">${esc(noteTr)}</div>` : ""}
+          ${noteText ? `<div class="prize-note">${esc(noteText)}</div>` : ""}
         </div>`;
 }
 
