@@ -44,8 +44,17 @@
   .prize-note { font-size: 13px; color: var(--muted); margin-top: 4px; }
   .who { font-size: 14px; margin-top: 4px; }
   .nowin-title { font-size: 20px; font-weight: 700; }
-  .nav { text-align: center; margin-top: 16px; }
-  .nav a { color: var(--gold); text-decoration: none; font-size: 15px; }
+  .nav { margin-top: 16px; }
+  .nav a.home-btn {
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; padding: 14px 16px;
+    background: #fff; color: var(--navy);
+    border: 2px solid var(--navy); border-radius: 10px;
+    font-size: 17px; font-weight: 600; text-decoration: none;
+    line-height: 1.2; font-family: inherit; cursor: pointer;
+  }
+  .nav a.home-btn:hover { background: #f0f4f8; }
+  .nav a.home-btn .home-icon { flex-shrink: 0; }
   .footer { text-align: center; color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 20px; }
   .loading { text-align: center; color: var(--muted); margin-top: 10px; display: none; }
 
@@ -96,7 +105,13 @@
     <div id="result" class="result"></div>
 
     <div class="nav">
-      <a href="index.html?lang=zh" data-keep-lang="index.html" data-i18n="backHome">← 回首頁</a>　<a href="checkin.html?lang=zh" data-keep-lang="checkin.html" data-i18n="toCheckin">現場報到 →</a>
+      <a class="home-btn" href="index.html?lang=zh" data-keep-lang="index.html">
+        <svg class="home-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 10.5L12 3l9 7.5"/>
+          <path d="M5 9.5V21h14V9.5"/>
+        </svg>
+        <span data-i18n="backHome">回首頁</span>
+      </a>
     </div>
   </div>
 
@@ -134,7 +149,7 @@ const I18N = {
     titleQuery: "敬鵬工業 中獎查詢",
     queryH2: "中獎查詢", querySub: "請輸入工號查詢抽獎結果", btnQuery: "查詢中獎",
     winTitle: "恭喜您中獎！", noWin: "未中獎", thanks: "感謝您的參與！",
-    backHome: "← 回首頁", toCheckin: "現場報到 →"
+    backHome: "回首頁", toCheckin: "現場報到 →"
   },
   th: {
     htmlLang: "th",
@@ -161,7 +176,7 @@ const I18N = {
     titleQuery: "ตรวจสอบผลรางวัล ชินพูน อินดัสเทรียล",
     queryH2: "ตรวจสอบผลรางวัล", querySub: "กรุณากรอกรหัสพนักงานเพื่อตรวจสอบผลการจับรางวัล", btnQuery: "ตรวจสอบผลรางวัล",
     winTitle: "ยินดีด้วย! คุณได้รับรางวัล", noWin: "ไม่ได้รับรางวัล", thanks: "ขอบคุณที่เข้าร่วมงาน!",
-    backHome: "← กลับหน้าหลัก", toCheckin: "เช็กอินเข้าร่วมงาน →"
+    backHome: "กลับหน้าแรก", toCheckin: "เช็กอินเข้าร่วมงาน →"
   },
   en: {
     htmlLang: "en",
@@ -188,7 +203,7 @@ const I18N = {
     titleQuery: "Chin-Poon Industrial Prize Lookup",
     queryH2: "Prize Lookup", querySub: "Enter your employee ID to check the lucky draw results", btnQuery: "Look Up Prize",
     winTitle: "Congratulations! You won a prize!", noWin: "No prize", thanks: "Thank you for joining us!",
-    backHome: "← Back to Home", toCheckin: "Event Check-in →"
+    backHome: "Back to Home", toCheckin: "Event Check-in →"
   },
   vi: {
     htmlLang: "vi",
@@ -215,7 +230,7 @@ const I18N = {
     titleQuery: "Tra cứu trúng thưởng Chin-Poon Industrial",
     queryH2: "Tra cứu trúng thưởng", querySub: "Vui lòng nhập mã nhân viên để tra cứu kết quả quay thưởng", btnQuery: "Tra cứu trúng thưởng",
     winTitle: "Chúc mừng bạn đã trúng thưởng!", noWin: "Không trúng thưởng", thanks: "Cảm ơn bạn đã tham gia!",
-    backHome: "← Về trang chủ", toCheckin: "Điểm danh tham dự →"
+    backHome: "Về trang chủ", toCheckin: "Điểm danh tham dự →"
   }
 };
 
