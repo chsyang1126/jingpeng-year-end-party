@@ -11,8 +11,9 @@
  *  - 後台可上傳中獎名單（uploadPrizes，需管理密碼）
  *  - 回傳加上 課別（section）；部門／部門代號與報到驗證維持不變
  *  - 後台 getAdminData 回傳中獎名單（含空白工號名額，並對照員工姓名／部門／課別／部門代號）
+ *  - 後台可匯入參加名單（uploadEmployees，需管理密碼；覆寫員工名單並保留既有報到狀態）
  *
- * 員工名單欄位：A 工號｜B 姓名｜C（未使用）｜D（未使用）｜E 已報到｜F 報到時間｜G 部門｜H 部門代號｜I 課別
+ * 員工名單欄位：A 工號｜B 姓名｜C 生日｜D 年資｜E 已報到｜F 報到時間｜G 部門｜H 部門代號｜I 課別
  * 中獎名單欄位：A 工號｜B 獎項名稱｜C 備註
  */
 
@@ -28,6 +29,8 @@ const CHECKIN_TIME_LIMIT = false;
 
 const COL_ID = 0;        // A 工號
 const COL_NAME = 1;      // B 姓名
+const COL_BIRTHDAY = 2;  // C 生日
+const COL_YEARS = 3;     // D 年資
 const COL_CHECKED = 4;   // E 已報到
 const COL_TIME = 5;      // F 報到時間
 const COL_DEPT = 6;      // G 部門
@@ -53,6 +56,7 @@ function doPost(e) {
     const body = JSON.parse(raw);
     const action = body && body.action;
     if (action === "uploadPrizes") return uploadPrizes(body);
+    if (action === "uploadEmployees") return uploadEmployees(body);
     return json({success: false, message: "invalid action"});
   } catch (err) {
     return json({success: false, message: "無法解析上傳資料"});
@@ -435,6 +439,161 @@ function uploadPrizes(body) {
     });
   } catch (err) {
     return json({success: false, message: "寫入中獎名單失敗"});
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function empImportText(v) {
+  if (v == null) return "";
+  if (typeof v === "number" && isFinite(v)) {
+    if (Math.abs(v - Math.round(v)) < 1e-9) return String(Math.round(v));
+    return String(v);
+  }
+  return String(v).replace(/^\uFEFF/, "").trim();
+}
+
+function normalizeEmployeeImportRow(row) {
+  let id = "";
+  let name = "";
+  let birthday = "";
+  let years = "";
+  let dept = "";
+  let deptCode = "";
+  let section = "";
+  if (Array.isArray(row)) {
+    id = row[0];
+    name = row[1];
+    birthday = row[2];
+    years = row[3];
+    dept = row[4];
+    deptCode = row[5];
+    section = row[6];
+  } else if (row && typeof row === "object") {
+    id = row.empId != null ? row.empId : row["工號"];
+    name = row.name != null ? row.name : row["姓名"];
+    birthday = row.birthday != null ? row.birthday : row["生日"];
+    years = row.years != null ? row.years : row["年資"];
+    dept = row.dept != null ? row.dept : row["部門"];
+    deptCode = row.deptCode != null ? row.deptCode : row["部門代號"];
+    section = row.section != null ? row.section : row["課別"];
+  }
+  return {
+    empId: empImportText(id),
+    name: empImportText(name),
+    birthday: empImportText(birthday),
+    years: empImportText(years),
+    dept: empImportText(dept),
+    deptCode: empImportText(deptCode),
+    section: empImportText(section)
+  };
+}
+
+// 後台：覆寫參加名單（需管理密碼）。既有已報到工號保留報到狀態與時間。
+function uploadEmployees(body) {
+  const key = body && body.key;
+  if (String(key == null ? "" : key).trim() !== ADMIN_KEY) {
+    return json({success: false, message: "管理密碼錯誤"});
+  }
+
+  const rowsIn = body && body.rows;
+  if (!Array.isArray(rowsIn) || !rowsIn.length) {
+    return json({success: false, message: "缺少參加名單資料"});
+  }
+  if (rowsIn.length > 10000) {
+    return json({success: false, message: "參加名單筆數過多"});
+  }
+
+  const parsed = [];
+  const seen = {};
+  for (let i = 0; i < rowsIn.length; i++) {
+    const rec = normalizeEmployeeImportRow(rowsIn[i]);
+    if (!rec.empId) return json({success: false, message: "第 " + (i + 1) + " 筆缺少工號"});
+    if (!rec.name) return json({success: false, message: "工號 " + rec.empId + " 缺少姓名"});
+    if (!rec.dept) return json({success: false, message: "工號 " + rec.empId + " 缺少部門"});
+    if (!rec.deptCode) return json({success: false, message: "工號 " + rec.empId + " 缺少部門代號"});
+    const keyId = normalizeId(rec.empId);
+    if (seen[keyId]) return json({success: false, message: "重複工號：" + rec.empId});
+    seen[keyId] = true;
+    parsed.push(rec);
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const sheet = getEmpSheet();
+    if (!sheet) return json({success: false, message: "找不到工作表：員工名單"});
+
+    const existingData = sheet.getDataRange().getValues();
+    const existing = {};
+    let existingCount = 0;
+    for (let i = 1; i < existingData.length; i++) {
+      const id = normalizeId(existingData[i][COL_ID]);
+      if (!id) continue;
+      existingCount++;
+      existing[id] = {
+        checked: isChecked(existingData[i][COL_CHECKED]),
+        time: existingData[i][COL_TIME]
+      };
+    }
+
+    const values = [["工號", "姓名", "生日", "年資", "已報到", "報到時間", "部門", "部門代號", "課別"]];
+    let keptCheckins = 0;
+    let added = 0;
+    const incoming = {};
+
+    for (let i = 0; i < parsed.length; i++) {
+      const rec = parsed[i];
+      const keyId = normalizeId(rec.empId);
+      incoming[keyId] = true;
+      const prev = existing[keyId];
+      let checkedVal = "";
+      let timeVal = "";
+      if (prev) {
+        if (prev.checked) {
+          checkedVal = "已報到";
+          timeVal = prev.time == null ? "" : prev.time;
+          keptCheckins++;
+        }
+      } else {
+        added++;
+      }
+      values.push([
+        rec.empId,
+        rec.name,
+        rec.birthday,
+        rec.years,
+        checkedVal,
+        timeVal,
+        rec.dept,
+        rec.deptCode,
+        rec.section
+      ]);
+    }
+
+    let removed = 0;
+    Object.keys(existing).forEach(function (id) {
+      if (!incoming[id]) removed++;
+    });
+
+    sheet.clearContents();
+    const range = sheet.getRange(1, 1, values.length, 9);
+    // 工號、部門代號強制純文字，避免短工號被試算表改寫或補零
+    sheet.getRange(1, 1, values.length, 1).setNumberFormat("@");
+    sheet.getRange(1, 8, values.length, 1).setNumberFormat("@");
+    range.setValues(values);
+    SpreadsheetApp.flush();
+
+    return json({
+      success: true,
+      total: parsed.length,
+      keptCheckins: keptCheckins,
+      added: added,
+      removed: removed,
+      previousTotal: existingCount
+    });
+  } catch (err) {
+    return json({success: false, message: "寫入參加名單失敗"});
   } finally {
     lock.releaseLock();
   }

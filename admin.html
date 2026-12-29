@@ -53,7 +53,11 @@
   button.outline { background: white; color: var(--navy); border: 2px solid var(--navy); }
   button.block { width: 100%; margin-top: 16px; padding: 16px; font-size: 17px; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-  .toolbar .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  .toolbar .btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .toolbar-left { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-width: 0; }
+  .toolbar h3 { margin-bottom: 0; }
+  .toolbar button { padding: 10px 14px; font-size: 15px; }
+  .file-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
   .filters { display: grid; grid-template-columns: 2fr 1fr 1.5fr; gap: 10px; margin-bottom: 10px; }
   .meta { color: var(--muted); font-size: 13px; }
   .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
@@ -77,6 +81,9 @@
   .preview-stats .stat-item { background: #f0f4f8; border-radius: 10px; padding: 10px 8px; }
   .preview-table { max-height: 320px; overflow: auto; margin-top: 8px; }
   input[type=file] { padding: 10px 12px; }
+  .error-list { display: block; margin: 8px 0 12px; padding-left: 18px; color: #b71c1c; font-size: 13px; line-height: 1.55; }
+  .error-list li { margin: 2px 0; }
+  tr.row-error td { background: #fff5f5; }
   @media (max-width: 640px) {
     .preview-stats { grid-template-columns: 1fr 1fr; }
   }
@@ -88,6 +95,11 @@
   @media (max-width: 640px) {
     .filters { grid-template-columns: 1fr; }
     .stat-num { font-size: 20px; }
+    .toolbar { align-items: stretch; }
+    .toolbar-left, .toolbar .btns { width: 100%; }
+    .toolbar .btns button { flex: 1 1 auto; }
+    #importEmpBtn { flex: 1 1 auto; }
+    .card { padding: 18px 14px; }
   }
 </style>
 </head>
@@ -114,7 +126,11 @@
   <div id="adminArea" style="display:none">
     <div class="card">
       <div class="toolbar">
-        <div class="meta" id="updatedAt">尚未載入</div>
+        <div class="toolbar-left">
+          <div class="meta" id="updatedAt">尚未載入</div>
+          <button class="secondary" id="importEmpBtn" type="button" onclick="pickEmployeeFile()">匯入參加名單</button>
+          <input class="file-hidden" type="file" id="empFile" accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" onchange="onEmployeeFileSelected()">
+        </div>
         <div class="btns">
           <label class="auto"><input type="checkbox" id="autoRefresh" onchange="toggleAuto()"> 每 30 秒自動更新</label>
           <button class="secondary" id="refreshBtn" onclick="loadData()">重新整理</button>
@@ -131,9 +147,48 @@
       <div id="loadResult" class="result"></div>
     </div>
 
+    <div class="card" id="empImportCard" style="display:none">
+      <h3>匯入參加名單</h3>
+      <p class="upload-hint">請選擇 .xlsx / .xls / .csv。欄位依標題名稱對應，順序不限：工號、姓名、部門、部門代號為必要欄；生日、年資、課別可省略。工號會保留原文（例如 A2094），只去除前後空白，不會補零。匯入會覆寫雲端參加名單；已報到人員若仍在新名單中，會保留報到狀態與報到時間。工作人員只需使用本頁管理密碼。</p>
+      <div class="loading" id="empParseLoading">解析中...</div>
+      <div id="empParseResult" class="result"></div>
+      <div id="empPreview" style="display:none">
+        <div class="preview-stats">
+          <div class="stat-item"><div class="stat-num" id="eTotal">-</div><div class="stat-label">資料列數</div></div>
+          <div class="stat-item ok"><div class="stat-num" id="eValid">-</div><div class="stat-label">可匯入</div></div>
+          <div class="stat-item no"><div class="stat-num" id="eErrors">-</div><div class="stat-label">錯誤列</div></div>
+          <div class="stat-item"><div class="stat-num" id="eDup">-</div><div class="stat-label">重複工號</div></div>
+        </div>
+        <div id="empErrorBox" class="result error" style="display:none"></div>
+        <ul id="empErrorList" class="error-list" style="display:none"></ul>
+        <div class="meta" id="empPreviewCount" style="margin:10px 0 8px"></div>
+        <div class="table-wrap preview-table">
+          <table id="empPreviewTable">
+            <thead><tr>
+              <th class="num">#</th>
+              <th>工號</th>
+              <th>姓名</th>
+              <th>生日</th>
+              <th>年資</th>
+              <th>部門</th>
+              <th>部門代號</th>
+              <th>課別</th>
+            </tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="upload-actions">
+          <button id="uploadEmpBtn" onclick="uploadEmployeeList()">確認覆寫並匯入參加名單</button>
+          <button class="outline" type="button" onclick="resetEmployeeImport()">清除預覽</button>
+        </div>
+      </div>
+      <div class="loading" id="empUploadLoading">正在匯入參加名單...</div>
+      <div id="empUploadResult" class="result"></div>
+    </div>
+
     <div class="card">
       <div class="toolbar">
-        <h3>匯出 Excel</h3>
+        <h3>報到狀態匯出</h3>
         <div class="btns">
           <button id="exportAllBtn" onclick="exportExcel('all')">匯出 Excel（全部）</button>
           <button class="outline" id="exportUncheckedBtn" onclick="exportExcel('unchecked')">匯出 Excel（僅未報到）</button>
@@ -302,6 +357,7 @@ function logout() {
   document.getElementById("autoRefresh").checked = false;
   document.getElementById("keyInput").value = "";
   resetPrizeUpload();
+  resetEmployeeImport();
   showLogin("");
 }
 
@@ -906,6 +962,294 @@ async function uploadPrizeList() {
     showPrizeMessage(result, "error", "連線失敗，請稍後再試。若後端尚未重新部署新版 Apps Script，請先完成部署。");
   } finally {
     btn.disabled = false;
+    loading.style.display = "none";
+  }
+}
+
+let empImportRows = [];
+let empImportErrors = [];
+let empImportDuplicates = [];
+const EMP_PREVIEW_LIMIT = 30;
+
+function empIdText(v) {
+  if (v == null) return "";
+  if (typeof v === "number" && isFinite(v)) {
+    if (Math.abs(v - Math.round(v)) < 1e-9) return String(Math.round(v));
+    return String(v);
+  }
+  return String(v).replace(/^\uFEFF/, "").trim();
+}
+
+function looksLikeEmpHeader(row) {
+  const headers = (row || []).map(normalizeHeader);
+  return headers.indexOf("工號") !== -1 && headers.indexOf("姓名") !== -1;
+}
+
+function employeeWorkbookToAoa(wb) {
+  const names = wb.SheetNames || [];
+  let fallback = [];
+  for (let i = 0; i < names.length; i++) {
+    const ws = wb.Sheets[names[i]];
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: "", blankrows: false });
+    if (!fallback.length) fallback = aoa;
+    if (findHeaderRow(aoa, looksLikeEmpHeader) >= 0) return aoa;
+  }
+  return fallback;
+}
+
+function parseEmployeeAoa(aoa) {
+  const headerRow = findHeaderRow(aoa, looksLikeEmpHeader);
+  if (headerRow < 0) {
+    return { ok: false, message: "找不到標題列，請確認檔案含有「工號」與「姓名」欄位" };
+  }
+  const headers = (aoa[headerRow] || []).map(normalizeHeader);
+  const required = ["工號", "姓名", "部門", "部門代號"];
+  const missing = required.filter(h => headers.indexOf(h) < 0);
+  if (missing.length) {
+    return { ok: false, message: "缺少必要欄位：" + missing.join("、") + "。欄位順序不限，但標題名稱需相符。" };
+  }
+
+  const cId = headers.indexOf("工號");
+  const cName = headers.indexOf("姓名");
+  const cBirth = headers.indexOf("生日");
+  const cYears = headers.indexOf("年資");
+  const cDept = headers.indexOf("部門");
+  const cDeptCode = headers.indexOf("部門代號");
+  const cSection = headers.indexOf("課別");
+
+  const rows = [];
+  const errors = [];
+  const idRows = {};
+
+  for (let r = headerRow + 1; r < aoa.length; r++) {
+    const row = aoa[r] || [];
+    if (rowIsEmpty(row)) continue;
+    if (looksLikeEmpHeader(row)) continue;
+
+    const rec = {
+      empId: empIdText(row[cId]),
+      name: cellText(row[cName]),
+      birthday: cBirth >= 0 ? cellText(row[cBirth]) : "",
+      years: cYears >= 0 ? cellText(row[cYears]) : "",
+      dept: cellText(row[cDept]),
+      deptCode: cellText(row[cDeptCode]),
+      section: cSection >= 0 ? cellText(row[cSection]) : "",
+      sheetRow: r + 1,
+      rowErrors: []
+    };
+
+    if (!rec.empId) rec.rowErrors.push("缺少工號");
+    if (!rec.name) rec.rowErrors.push("缺少姓名");
+    if (!rec.dept) rec.rowErrors.push("缺少部門");
+    if (!rec.deptCode) rec.rowErrors.push("缺少部門代號");
+
+    if (rec.empId) {
+      const key = rec.empId.toUpperCase();
+      if (!idRows[key]) idRows[key] = [];
+      idRows[key].push(rows.length);
+    }
+
+    if (rec.rowErrors.length) {
+      errors.push("第 " + rec.sheetRow + " 列：" + rec.rowErrors.join("、"));
+    }
+    rows.push(rec);
+  }
+
+  const duplicates = Object.keys(idRows).filter(k => idRows[k].length > 1).sort();
+  duplicates.forEach(k => {
+    const label = rows[idRows[k][0]].empId;
+    errors.push("重複工號 " + label + "（出現 " + idRows[k].length + " 次）");
+    idRows[k].forEach(idx => {
+      if (rows[idx].rowErrors.indexOf("重複工號") === -1) rows[idx].rowErrors.push("重複工號");
+    });
+  });
+
+  if (!rows.length) {
+    return { ok: false, message: "檔案沒有可匯入的參加名單資料" };
+  }
+
+  const valid = rows.filter(r => !r.rowErrors.length).length;
+  return {
+    ok: errors.length === 0,
+    rows: rows,
+    errors: errors,
+    duplicates: duplicates,
+    stats: {
+      total: rows.length,
+      valid: valid,
+      errorRows: rows.length - valid,
+      duplicates: duplicates.length
+    }
+  };
+}
+
+function pickEmployeeFile() {
+  if (!adminKey) { showLogin("請先登入後台"); return; }
+  const input = document.getElementById("empFile");
+  if (input) input.click();
+}
+
+function resetEmployeeImport() {
+  empImportRows = [];
+  empImportErrors = [];
+  empImportDuplicates = [];
+  const file = document.getElementById("empFile");
+  if (file) file.value = "";
+  const card = document.getElementById("empImportCard");
+  if (card) card.style.display = "none";
+  const preview = document.getElementById("empPreview");
+  if (preview) preview.style.display = "none";
+  const parseLoading = document.getElementById("empParseLoading");
+  if (parseLoading) parseLoading.style.display = "none";
+  const uploadLoading = document.getElementById("empUploadLoading");
+  if (uploadLoading) uploadLoading.style.display = "none";
+  const parseResult = document.getElementById("empParseResult");
+  if (parseResult) hidePrizeMessage(parseResult);
+  const uploadResult = document.getElementById("empUploadResult");
+  if (uploadResult) hidePrizeMessage(uploadResult);
+  const errBox = document.getElementById("empErrorBox");
+  if (errBox) { errBox.style.display = "none"; errBox.textContent = ""; }
+  const errList = document.getElementById("empErrorList");
+  if (errList) { errList.style.display = "none"; errList.innerHTML = ""; }
+  const tbody = document.querySelector("#empPreviewTable tbody");
+  if (tbody) tbody.innerHTML = "";
+}
+
+function renderEmployeePreview(parsed, fileName) {
+  empImportRows = parsed.rows;
+  empImportErrors = parsed.errors;
+  empImportDuplicates = parsed.duplicates;
+  const stats = parsed.stats;
+  document.getElementById("empImportCard").style.display = "block";
+  document.getElementById("eTotal").textContent = stats.total;
+  document.getElementById("eValid").textContent = stats.valid;
+  document.getElementById("eErrors").textContent = stats.errorRows;
+  document.getElementById("eDup").textContent = stats.duplicates;
+
+  const sample = parsed.rows.slice(0, EMP_PREVIEW_LIMIT);
+  document.getElementById("empPreviewCount").textContent =
+    "已解析「" + fileName + "」，共 " + stats.total + " 筆。下方顯示前 " + sample.length + " 筆預覽。";
+  document.querySelector("#empPreviewTable tbody").innerHTML = sample.map((r, i) => `<tr class="${r.rowErrors.length ? "row-error" : ""}">
+    <td class="num">${i + 1}</td>
+    <td>${esc(r.empId)}</td>
+    <td>${esc(r.name)}</td>
+    <td>${esc(r.birthday)}</td>
+    <td>${esc(r.years)}</td>
+    <td>${esc(r.dept)}</td>
+    <td>${esc(r.deptCode)}</td>
+    <td>${esc(r.section)}</td>
+  </tr>`).join("");
+
+  const errBox = document.getElementById("empErrorBox");
+  const errList = document.getElementById("empErrorList");
+  if (parsed.errors.length) {
+    errBox.className = "result error";
+    errBox.style.display = "block";
+    errBox.textContent = "發現 " + parsed.errors.length + " 項問題，請修正檔案後再匯入。";
+    errList.style.display = "block";
+    errList.innerHTML = parsed.errors.slice(0, 20).map(msg => "<li>" + esc(msg) + "</li>").join("") +
+      (parsed.errors.length > 20 ? "<li>其餘 " + (parsed.errors.length - 20) + " 項未列出</li>" : "");
+  } else {
+    errBox.style.display = "none";
+    errBox.textContent = "";
+    errList.style.display = "none";
+    errList.innerHTML = "";
+  }
+
+  document.getElementById("empPreview").style.display = "block";
+  document.getElementById("uploadEmpBtn").disabled = !parsed.ok;
+}
+
+async function onEmployeeFileSelected() {
+  const input = document.getElementById("empFile");
+  const file = input.files && input.files[0];
+  const parseResult = document.getElementById("empParseResult");
+  const uploadResult = document.getElementById("empUploadResult");
+  hidePrizeMessage(parseResult);
+  hidePrizeMessage(uploadResult);
+  document.getElementById("empPreview").style.display = "none";
+  empImportRows = [];
+  if (!file) return;
+
+  document.getElementById("empImportCard").style.display = "block";
+  if (typeof XLSX === "undefined") {
+    showPrizeMessage(parseResult, "error", "Excel 元件載入失敗，請確認網路後重新整理頁面");
+    return;
+  }
+  const loading = document.getElementById("empParseLoading");
+  loading.style.display = "block";
+  try {
+    const wb = await readPrizeWorkbook(file);
+    const aoa = employeeWorkbookToAoa(wb);
+    const parsed = parseEmployeeAoa(aoa);
+    if (parsed.message && !parsed.rows) {
+      showPrizeMessage(parseResult, "error", parsed.message);
+      return;
+    }
+    renderEmployeePreview(parsed, file.name);
+    if (parsed.ok) {
+      showPrizeMessage(parseResult, "ok", "已解析「" + file.name + "」：共 " + parsed.stats.total + " 筆，可匯入 " + parsed.stats.valid + " 筆。請確認預覽後再上傳。");
+    } else {
+      showPrizeMessage(parseResult, "error", "已解析「" + file.name + "」，但有 " + parsed.errors.length + " 項問題，修正前無法匯入。");
+    }
+  } catch (e) {
+    showPrizeMessage(parseResult, "error", "檔案解析失敗，請確認為 .xlsx / .xls / .csv 後再試");
+  } finally {
+    loading.style.display = "none";
+  }
+}
+
+async function uploadEmployeeList() {
+  if (!adminKey) { showLogin("請先登入後台"); return; }
+  if (!empImportRows.length) { alert("請先選擇並解析參加名單檔案"); return; }
+  if (empImportErrors.length) { alert("預覽中仍有錯誤，請修正檔案後再匯入"); return; }
+
+  const ok = confirm(
+    "即將覆寫雲端參加名單。\n匯入筆數：" + empImportRows.length +
+    "\n已報到且仍在新名單中的人員，會保留報到狀態與報到時間。" +
+    "\n未出現在新檔案中的人員將被移除。" +
+    "\n\n此操作無法復原，確定匯入？"
+  );
+  if (!ok) return;
+
+  const btn = document.getElementById("uploadEmpBtn");
+  const loading = document.getElementById("empUploadLoading");
+  const result = document.getElementById("empUploadResult");
+  btn.disabled = true;
+  loading.style.display = "block";
+  hidePrizeMessage(result);
+  try {
+    const data = await postPrizeUpload({
+      action: "uploadEmployees",
+      key: adminKey,
+      rows: empImportRows.map(r => ({
+        empId: r.empId,
+        name: r.name,
+        birthday: r.birthday,
+        years: r.years,
+        dept: r.dept,
+        deptCode: r.deptCode,
+        section: r.section
+      }))
+    });
+    if (!data || !data.success) {
+      if (data && data.message === "管理密碼錯誤") {
+        logout();
+        showLogin("管理密碼已變更或錯誤，請重新登入");
+        return;
+      }
+      showPrizeMessage(result, "error", (data && data.message) || "匯入失敗，請稍後再試");
+      return;
+    }
+    const kept = data.keptCheckins != null ? data.keptCheckins : data.kept;
+    showPrizeMessage(result, "ok",
+      "匯入成功：共 " + data.total + " 筆，保留報到 " + kept +
+      " 筆，新增 " + data.added + " 筆，移除 " + data.removed + " 筆。");
+    await loadData(true);
+  } catch (e) {
+    showPrizeMessage(result, "error", "連線失敗，請稍後再試。若後端尚未重新部署新版 Apps Script，請先完成部署。");
+  } finally {
+    btn.disabled = empImportErrors.length > 0 || !empImportRows.length;
     loading.style.display = "none";
   }
 }
