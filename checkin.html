@@ -467,8 +467,14 @@ async function fetchJsonRetry(url, options) {
   throw lastErr || new Error("fetch failed");
 }
 
-async function loadStats() {
+const STATS_MIN_REFRESH_MS = 60000;
+let lastStatsAt = 0;
+
+async function loadStats(force) {
   if (document.hidden) return;
+  const now = Date.now();
+  if (!force && lastStatsAt && now - lastStatsAt < STATS_MIN_REFRESH_MS) return;
+  lastStatsAt = now;
   try {
     const data = await fetchJson(withCacheBust(SCRIPT_URL + "?action=stats"));
     document.getElementById("totalCount").textContent = data.total || 0;
@@ -478,10 +484,9 @@ async function loadStats() {
     console.error(e);
   }
 }
-loadStats();
-setInterval(loadStats, 15000);
+loadStats(true);
 document.addEventListener("visibilitychange", function () {
-  if (!document.hidden) loadStats();
+  if (!document.hidden) loadStats(false);
 });
 
 // 報到成功時先立即把畫面上的人數加一，再向後台確認最新數字
@@ -613,11 +618,11 @@ async function checkIn() {
       lastResult = { kind: "fail", msg: data.message };
     } else if (data.already) {
       lastResult = { kind: "already", data: data };
-      loadStats();
+      loadStats(true);
     } else {
       lastResult = { kind: "ok", data: data };
       bumpCount();
-      loadStats();
+      loadStats(true);
     }
   } catch (e) {
     lastResult = { kind: "conn" };

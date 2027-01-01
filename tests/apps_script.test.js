@@ -32,6 +32,18 @@ function makeSheet(rows) {
       nr = nr == null ? 1 : nr;
       nc = nc == null ? 1 : nc;
       return {
+        getValues() {
+          const out = [];
+          for (let i = 0; i < nr; i++) {
+            const row = state.rows[r + i - 1] || [];
+            const slice = [];
+            for (let j = 0; j < nc; j++) {
+              slice.push(row[c + j - 1] == null ? "" : row[c + j - 1]);
+            }
+            out.push(slice);
+          }
+          return out;
+        },
         setValue(v) {
           ensureCell(r, c)[c - 1] = v;
         },
@@ -71,6 +83,8 @@ function loadBackend(options) {
   const empSheet = makeSheet(options.employees);
   const prizeSheet = makeSheet(options.prizes || [["工號", "獎項名稱", "備註"]]);
   const lockState = { fail: !!options.failLock, held: false, timeouts: [] };
+  const cacheStore = {};
+  const cacheState = { puts: [], gets: 0, removes: [] };
 
   const context = {
     console,
@@ -138,13 +152,31 @@ function loadBackend(options) {
         if (fmt === "H") return "17";
         return "2027/01/14 16:00:00";
       }
+    },
+    CacheService: {
+      getScriptCache() {
+        return {
+          get(key) {
+            cacheState.gets += 1;
+            return Object.prototype.hasOwnProperty.call(cacheStore, key) ? cacheStore[key] : null;
+          },
+          put(key, value, ttl) {
+            cacheStore[key] = value;
+            cacheState.puts.push({ key, value, ttl });
+          },
+          remove(key) {
+            delete cacheStore[key];
+            cacheState.removes.push(key);
+          }
+        };
+      }
     }
   };
 
   vm.createContext(context);
   const src = fs.readFileSync(path.join(__dirname, "..", "apps_script.gs"), "utf8");
   vm.runInContext(src, context);
-  return { context, empSheet, prizeSheet, lockState };
+  return { context, empSheet, prizeSheet, lockState, cacheState, cacheStore };
 }
 
 function parseOut(out) {
@@ -301,4 +333,44 @@ test("admin key is required and CHECK-IN time limit remains off", () => {
   const denied = parseOut(context.doGet({ parameter: { action: "admin", key: "wrong" } }));
   assert.equal(denied.success, false);
   assert.equal(context.isWithinCheckinTime(), true);
+});
+
+test("getStats caches for 10 seconds and getAdminData stays live", () => {
+  const { context, empSheet, cacheState } = loadBackend({ employees: sampleEmployees() });
+  const first = parseOut(context.doGet({ parameter: { action: "stats" } }));
+  assert.equal(first.total, 3);
+  assert.equal(first.checked, 1);
+  assert.equal(cacheState.puts.length, 1);
+  assert.equal(cacheState.puts[0].ttl, 10);
+
+  empSheet._state.rows[1][4] = "已報到";
+  const cached = parseOut(context.doGet({ parameter: { action: "stats" } }));
+  assert.equal(cached.checked, 1);
+
+  const key = vm.runInContext("ADMIN_KEY", context);
+  const admin = parseOut(context.doGet({ parameter: { action: "admin", key } }));
+  assert.equal(admin.success, true);
+  assert.equal(admin.summary.checked, 2);
+  assert.equal(admin.employees.find((e) => e.empId === "A2094").checked, true);
+});
+
+test("successful check-in invalidates stats cache and lookup still normalizes IDs", () => {
+  const { context, cacheState } = loadBackend({ employees: sampleEmployees() });
+  parseOut(context.doGet({ parameter: { action: "stats" } }));
+  const checkin = parseOut(context.doGet({
+    parameter: { action: "checkin", empId: "Ａ２０９４", deptCode: "6000" }
+  }));
+  assert.equal(checkin.success, true);
+  assert.equal(checkin.already, undefined);
+  assert.equal(checkin.name, "測試甲");
+  assert.ok(cacheState.removes.includes("jp_party_stats_v1"));
+
+  const stats = parseOut(context.doGet({ parameter: { action: "stats" } }));
+  assert.equal(stats.checked, 2);
+
+  const query = parseOut(context.doGet({ parameter: { action: "query", empId: "a 13521" } }));
+  assert.equal(query.success, true);
+  assert.equal(query.section, "品質保證課");
+  const padded = parseOut(context.doGet({ parameter: { action: "query", empId: "A02094" } }));
+  assert.equal(padded.success, false);
 });

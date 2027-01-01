@@ -36,6 +36,9 @@ const COL_TIME = 5;      // F 報到時間
 const COL_DEPT = 6;      // G 部門
 const COL_DEPT_CODE = 7; // H 部門代號
 const COL_SECTION = 8;   // I 課別
+const EMP_COL_COUNT = 9; // A–I
+const STATS_CACHE_KEY = "jp_party_stats_v1";
+const STATS_CACHE_SECONDS = 10;
 
 const BUSY_MSG = "系統忙碌，請稍後再試";
 const CHECKIN_FAIL_MSG = "報到失敗，請稍後再試";
@@ -178,6 +181,43 @@ function findEmpRow(data, empId) {
   return -1;
 }
 
+// 只讀工號欄找列號，找到後再讀該列 A–I，縮短報到鎖持有時間。
+// 仍走 normalizeId，全形／空白／大小寫規則不變，且不補零。
+function findEmpSheetRow(sheet, empId) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return -1;
+  const ids = sheet.getRange(2, COL_ID + 1, lastRow - 1, 1).getValues();
+  for (let i = 0; i < ids.length; i++) {
+    if (normalizeId(ids[i][0]) === empId) return i + 2;
+  }
+  return -1;
+}
+
+function readEmpRowValues(sheet, sheetRow) {
+  return sheet.getRange(sheetRow, 1, 1, EMP_COL_COUNT).getValues()[0];
+}
+
+function readStatsCache() {
+  try {
+    const hit = CacheService.getScriptCache().get(STATS_CACHE_KEY);
+    return hit ? JSON.parse(hit) : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function writeStatsCache(payload) {
+  try {
+    CacheService.getScriptCache().put(STATS_CACHE_KEY, JSON.stringify(payload), STATS_CACHE_SECONDS);
+  } catch (err) {}
+}
+
+function invalidateStatsCache() {
+  try {
+    CacheService.getScriptCache().remove(STATS_CACHE_KEY);
+  } catch (err) {}
+}
+
 function checkIn(empId, deptCode) {
   if (!isWithinCheckinTime()) {
     return json({
@@ -193,30 +233,31 @@ function checkIn(empId, deptCode) {
       const sheet = getEmpSheet();
       if (!sheet) return json({success: false, message: "找不到工作表：員工名單"});
 
-      const data = sheet.getDataRange().getValues();
-      const i = findEmpRow(data, empId);
-      if (i < 0) return json({success: false, field: "empId", message: "工號錯誤：查無此工號，請確認後再試"});
+      const sheetRow = findEmpSheetRow(sheet, empId);
+      if (sheetRow < 0) return json({success: false, field: "empId", message: "工號錯誤：查無此工號，請確認後再試"});
 
+      const row = readEmpRowValues(sheet, sheetRow);
       // 工號與部門代號必須對應同一列，且須在回覆報到狀態之前檢查
-      if (normalizeDeptCode(data[i][COL_DEPT_CODE]) !== deptCode) {
+      if (normalizeDeptCode(row[COL_DEPT_CODE]) !== deptCode) {
         return json({success: false, field: "deptCode", message: "部門代號錯誤：與此工號不符，請確認後再試"});
       }
 
       const info = {
-        empId: normalizeId(data[i][COL_ID]),
-        name: data[i][COL_NAME],
-        dept: data[i][COL_DEPT] || "",
-        deptCode: data[i][COL_DEPT_CODE] == null ? "" : String(data[i][COL_DEPT_CODE]),
-        section: empSection(data[i])
+        empId: normalizeId(row[COL_ID]),
+        name: row[COL_NAME],
+        dept: row[COL_DEPT] || "",
+        deptCode: row[COL_DEPT_CODE] == null ? "" : String(row[COL_DEPT_CODE]),
+        section: empSection(row)
       };
 
-      if (isChecked(data[i][COL_CHECKED])) {
+      if (isChecked(row[COL_CHECKED])) {
         return json(Object.assign({success: true, already: true}, info));
       }
 
-      sheet.getRange(i + 1, COL_CHECKED + 1).setValue("已報到");
-      sheet.getRange(i + 1, COL_TIME + 1).setValue(new Date());
+      sheet.getRange(sheetRow, COL_CHECKED + 1).setValue("已報到");
+      sheet.getRange(sheetRow, COL_TIME + 1).setValue(new Date());
       SpreadsheetApp.flush();
+      invalidateStatsCache();
 
       return json(Object.assign({success: true, message: "報到成功"}, info));
     } catch (err) {
@@ -231,14 +272,14 @@ function queryPrize(empId) {
   const empSheet = getEmpSheet();
   if (!empSheet) return json({success: false, message: "找不到員工名單"});
 
-  const empData = empSheet.getDataRange().getValues();
-  const i = findEmpRow(empData, empId);
-  if (i < 0) return json({success: false, message: "查無此工號"});
+  const sheetRow = findEmpSheetRow(empSheet, empId);
+  if (sheetRow < 0) return json({success: false, message: "查無此工號"});
 
-  const name = empData[i][COL_NAME];
-  const dept = empData[i][COL_DEPT] || "";
-  const deptCode = empData[i][COL_DEPT_CODE] == null ? "" : String(empData[i][COL_DEPT_CODE]);
-  const section = empSection(empData[i]);
+  const empRow = readEmpRowValues(empSheet, sheetRow);
+  const name = empRow[COL_NAME];
+  const dept = empRow[COL_DEPT] || "";
+  const deptCode = empRow[COL_DEPT_CODE] == null ? "" : String(empRow[COL_DEPT_CODE]);
+  const section = empSection(empRow);
 
   const prizes = [];
   const prizeSheet = getPrizeSheet();
@@ -267,24 +308,34 @@ function queryPrize(empId) {
 }
 
 function getStats() {
+  const cached = readStatsCache();
+  if (cached && cached.total != null && cached.checked != null && cached.rate != null) {
+    return json(cached);
+  }
+
   const sheet = getEmpSheet();
   if (!sheet) return json({total: 0, checked: 0, rate: 0});
 
-  const data = sheet.getDataRange().getValues();
+  const lastRow = sheet.getLastRow();
   let total = 0;
   let checked = 0;
-
-  for (let i = 1; i < data.length; i++) {
-    if (!normalizeId(data[i][COL_ID])) continue; // 略過空白列
-    total++;
-    if (isChecked(data[i][COL_CHECKED])) checked++;
+  if (lastRow >= 2) {
+    const ids = sheet.getRange(2, COL_ID + 1, lastRow - 1, 1).getValues();
+    const flags = sheet.getRange(2, COL_CHECKED + 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < ids.length; i++) {
+      if (!normalizeId(ids[i][0])) continue; // 略過空白列
+      total++;
+      if (isChecked(flags[i][0])) checked++;
+    }
   }
 
-  return json({
-    total,
-    checked,
+  const payload = {
+    total: total,
+    checked: checked,
     rate: total ? Math.round(checked / total * 1000) / 10 : 0
-  });
+  };
+  writeStatsCache(payload);
+  return json(payload);
 }
 
 function prizeSheetColumns(prizeData) {
@@ -393,12 +444,12 @@ function checkStatus(empId) {
   const sheet = getEmpSheet();
   if (!sheet) return json({success: false, message: "找不到員工名單"});
 
-  const data = sheet.getDataRange().getValues();
-  const i = findEmpRow(data, empId);
-  if (i < 0) return json({success: false, field: "empId", message: "工號錯誤：查無此工號，請確認後再試"});
+  const sheetRow = findEmpSheetRow(sheet, empId);
+  if (sheetRow < 0) return json({success: false, field: "empId", message: "工號錯誤：查無此工號，請確認後再試"});
 
+  const row = readEmpRowValues(sheet, sheetRow);
   const tz = "Asia/Taipei";
-  let t = data[i][COL_TIME];
+  let t = row[COL_TIME];
   let timeStr = "";
   if (t instanceof Date && !isNaN(t.getTime())) {
     timeStr = Utilities.formatDate(t, tz, "yyyy/MM/dd HH:mm:ss");
@@ -409,12 +460,12 @@ function checkStatus(empId) {
 
   return json({
     success: true,
-    empId: normalizeId(data[i][COL_ID]),
-    name: data[i][COL_NAME] == null ? "" : String(data[i][COL_NAME]),
-    dept: data[i][COL_DEPT] == null ? "" : String(data[i][COL_DEPT]),
-    deptCode: data[i][COL_DEPT_CODE] == null ? "" : String(data[i][COL_DEPT_CODE]),
-    section: empSection(data[i]),
-    checked: isChecked(data[i][COL_CHECKED]),
+    empId: normalizeId(row[COL_ID]),
+    name: row[COL_NAME] == null ? "" : String(row[COL_NAME]),
+    dept: row[COL_DEPT] == null ? "" : String(row[COL_DEPT]),
+    deptCode: row[COL_DEPT_CODE] == null ? "" : String(row[COL_DEPT_CODE]),
+    section: empSection(row),
+    checked: isChecked(row[COL_CHECKED]),
     checkTime: timeStr
   });
 }
@@ -626,6 +677,7 @@ function uploadEmployees(body) {
       sheet.getRange(1, 8, values.length, 1).setNumberFormat("@");
       replaceSheetValues(sheet, values, 9);
       SpreadsheetApp.flush();
+      invalidateStatsCache();
 
       return json({
         success: true,
