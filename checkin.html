@@ -61,7 +61,7 @@
   }
   .nav a.home-btn:hover { background: #f0f4f8; }
   .nav a.home-btn .home-icon { flex-shrink: 0; }
-  .footer { text-align: center; color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 20px; }
+  .footer { text-align: center; color: rgba(255,255,255,0.6); font-size: 12px; margin-top: 20px; line-height: 1.5; padding: 0 8px; }
   .loading { text-align: center; color: var(--muted); margin-top: 10px; display: none; }
   .status-section { margin-top: 24px; padding-top: 20px; border-top: 2px dashed #e0e4e8; }
   .status-section h3 { font-size: 18px; color: var(--navy); text-align: center; margin-bottom: 6px; }
@@ -144,7 +144,7 @@
     </div>
 
     <div class="nav">
-      <a class="home-btn" href="index.html?lang=zh" data-keep-lang="index.html">
+      <a class="home-btn" href="index.html" data-keep-lang="index.html">
         <svg class="home-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M3 10.5L12 3l9 7.5"/>
           <path d="M5 9.5V21h14V9.5"/>
@@ -283,7 +283,10 @@ const BACKEND_MSG = {
   "目前非報到時間（開放時段：當天 16:00 – 19:00）": { th: "ขณะนี้ไม่อยู่ในช่วงเวลาเช็กอิน (เปิดให้เช็กอินเวลา 16:00 – 19:00 น. ของวันจัดงาน)", en: "Check-in is not open right now (open 16:00 – 19:00 on the event day)", vi: "Hiện không trong thời gian điểm danh (mở từ 16:00 đến 19:00 ngày tổ chức)" },
   "找不到工作表：員工名單": { th: "ไม่พบชีตรายชื่อพนักงาน", en: "Employee list sheet not found", vi: "Không tìm thấy trang danh sách nhân viên" },
   "找不到員工名單": { th: "ไม่พบรายชื่อพนักงาน", en: "Employee list not found", vi: "Không tìm thấy danh sách nhân viên" },
-  "報到成功": { th: "เช็กอินสำเร็จ", en: "Check-in successful", vi: "Điểm danh thành công" }
+  "報到成功": { th: "เช็กอินสำเร็จ", en: "Check-in successful", vi: "Điểm danh thành công" },
+  "系統忙碌，請稍後再試": { th: "ระบบไม่ว่าง กรุณาลองใหม่อีกครั้ง", en: "The system is busy. Please try again.", vi: "Hệ thống đang bận, vui lòng thử lại." },
+  "報到失敗，請稍後再試": { th: "เช็กอินไม่สำเร็จ กรุณาลองใหม่อีกครั้ง", en: "Check-in failed. Please try again.", vi: "Điểm danh không thành công, vui lòng thử lại." },
+  "系統發生錯誤，請稍後再試": { th: "ระบบเกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง", en: "Something went wrong. Please try again.", vi: "Hệ thống gặp lỗi, vui lòng thử lại." }
 };
 function tMsg(m) {
   const s = String(m == null ? "" : m).trim();
@@ -415,11 +418,59 @@ function initLang() {
 /* ===== 多語系結束 ===== */
 
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxJNSWXXVa4F_CnzthLten1-zJ1XWyozOOxQhNzO65end5JDQ_B5qUjpq8GfcspJCU/exec";
+const FETCH_TIMEOUT_MS = 25000;
+const FETCH_RETRIES = 3;
+let checkInBusy = false;
+let statusBusy = false;
+
+function toHalfWidth(v) {
+  return String(v == null ? "" : v).replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)).replace(/\u3000/g, " ");
+}
+function stripInvisible(v) {
+  return String(v == null ? "" : v).replace(/^\uFEFF/, "").replace(/[\u200B-\u200D\u2060\uFEFF]/g, "").replace(/\u00A0/g, " ");
+}
+function normalizeEmpId(v) {
+  return stripInvisible(toHalfWidth(v)).toUpperCase().replace(/\s+/g, "");
+}
+function normalizeDeptCodeInput(v) {
+  return stripInvisible(toHalfWidth(v)).toUpperCase().replace(/\s+/g, "");
+}
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+function withCacheBust(url) {
+  return url + (url.indexOf("?") >= 0 ? "&" : "?") + "t=" + Date.now();
+}
+async function fetchJson(url, options) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, Object.assign({ cache: "no-store", signal: ctrl.signal }, options || {}));
+    const text = await res.text();
+    return JSON.parse(text);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function fetchJsonRetry(url, options) {
+  let lastErr = null;
+  let lastData = null;
+  for (let i = 0; i < FETCH_RETRIES; i++) {
+    try {
+      lastData = await fetchJson(url, options);
+      if (!(lastData && lastData.retry) || i === FETCH_RETRIES - 1) return lastData;
+    } catch (e) {
+      lastErr = e;
+      if (i === FETCH_RETRIES - 1) throw e;
+    }
+    await sleep(700 * (i + 1));
+  }
+  if (lastData) return lastData;
+  throw lastErr || new Error("fetch failed");
+}
 
 async function loadStats() {
+  if (document.hidden) return;
   try {
-    const res = await fetch(SCRIPT_URL + "?action=stats&t=" + Date.now());
-    const data = await res.json();
+    const data = await fetchJson(withCacheBust(SCRIPT_URL + "?action=stats"));
     document.getElementById("totalCount").textContent = data.total || 0;
     document.getElementById("checkedCount").textContent = data.checked || 0;
     document.getElementById("rate").textContent = (data.rate || 0) + "%";
@@ -429,6 +480,9 @@ async function loadStats() {
 }
 loadStats();
 setInterval(loadStats, 15000);
+document.addEventListener("visibilitychange", function () {
+  if (!document.hidden) loadStats();
+});
 
 // 報到成功時先立即把畫面上的人數加一，再向後台確認最新數字
 function bumpCount() {
@@ -523,15 +577,19 @@ function rerenderResults() {
 }
 
 async function checkIn() {
-  const empId = document.getElementById("empId").value.trim();
-  const deptCode = document.getElementById("deptCode").value.trim();
+  if (checkInBusy) return;
+  const empEl = document.getElementById("empId");
+  const deptEl = document.getElementById("deptCode");
+  const empId = normalizeEmpId(empEl.value);
+  const deptCode = normalizeDeptCodeInput(deptEl.value);
   const resultDiv = document.getElementById("result");
   const btn = document.getElementById("btn");
   const loading = document.getElementById("loading");
 
+  empEl.value = empId;
+  deptEl.value = deptCode;
+
   // 檢查必填欄位，缺哪一欄就提示哪一欄並標紅
-  const empEl = document.getElementById("empId");
-  const deptEl = document.getElementById("deptCode");
   empEl.classList.toggle("missing", !empId);
   deptEl.classList.toggle("missing", !deptCode);
   if (!empId || !deptCode) {
@@ -541,15 +599,15 @@ async function checkIn() {
     return;
   }
 
+  checkInBusy = true;
   btn.disabled = true;
   loading.style.display = "block";
   resultDiv.style.display = "none";
   lastResult = null;
 
   try {
-    const url = `${SCRIPT_URL}?action=checkin&empId=${encodeURIComponent(empId)}&deptCode=${encodeURIComponent(deptCode)}`;
-    const res = await fetch(url);
-    const data = await res.json();
+    const url = withCacheBust(`${SCRIPT_URL}?action=checkin&empId=${encodeURIComponent(empId)}&deptCode=${encodeURIComponent(deptCode)}`);
+    const data = await fetchJsonRetry(url);
 
     if (!data.success) {
       lastResult = { kind: "fail", msg: data.message };
@@ -563,21 +621,25 @@ async function checkIn() {
     }
   } catch (e) {
     lastResult = { kind: "conn" };
+  } finally {
+    checkInBusy = false;
+    btn.disabled = false;
+    loading.style.display = "none";
   }
 
-  btn.disabled = false;
-  loading.style.display = "none";
   renderCheckIn();
   resultDiv.style.display = "block";
 }
 
 async function checkStatus() {
+  if (statusBusy) return;
   const el = document.getElementById("statusEmpId");
-  const empId = el.value.trim();
+  const empId = normalizeEmpId(el.value);
   const resultDiv = document.getElementById("statusResult");
   const btn = document.getElementById("statusBtn");
   const loading = document.getElementById("statusLoading");
 
+  el.value = empId;
   el.classList.toggle("missing", !empId);
   if (!empId) {
     lastStatus = { kind: "missing" };
@@ -586,15 +648,15 @@ async function checkStatus() {
     return;
   }
 
+  statusBusy = true;
   btn.disabled = true;
   loading.style.display = "block";
   resultDiv.style.display = "none";
   lastStatus = null;
 
   try {
-    const url = SCRIPT_URL + "?action=checkStatus&empId=" + encodeURIComponent(empId) + "&t=" + Date.now();
-    const res = await fetch(url);
-    const data = await res.json();
+    const url = withCacheBust(SCRIPT_URL + "?action=checkStatus&empId=" + encodeURIComponent(empId));
+    const data = await fetchJsonRetry(url);
 
     if (!data.success) {
       lastStatus = { kind: "fail", msg: data.message };
@@ -603,10 +665,12 @@ async function checkStatus() {
     }
   } catch (e) {
     lastStatus = { kind: "conn" };
+  } finally {
+    statusBusy = false;
+    btn.disabled = false;
+    loading.style.display = "none";
   }
 
-  btn.disabled = false;
-  loading.style.display = "none";
   renderStatus();
   resultDiv.style.display = "block";
 }

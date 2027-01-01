@@ -290,6 +290,9 @@
 <script>
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxJNSWXXVa4F_CnzthLten1-zJ1XWyozOOxQhNzO65end5JDQ_B5qUjpq8GfcspJCU/exec";
 const STORE_KEY = "jp_admin_key";
+const FETCH_TIMEOUT_MS = 30000;
+let loginBusy = false;
+let loadBusy = false;
 
 let adminKey = "";
 let employees = [];
@@ -308,9 +311,20 @@ function pct(a, b) {
   return b ? Math.round(a / b * 1000) / 10 : 0;
 }
 
+async function fetchJson(url, options) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, Object.assign({ cache: "no-store", signal: ctrl.signal }, options || {}));
+    const text = await res.text();
+    return JSON.parse(text);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchAdmin(key) {
-  const res = await fetch(SCRIPT_URL + "?action=admin&key=" + encodeURIComponent(key));
-  return await res.json();
+  return await fetchJson(SCRIPT_URL + "?action=admin&key=" + encodeURIComponent(key) + "&t=" + Date.now());
 }
 
 function showLogin(msg) {
@@ -327,10 +341,12 @@ function showAdmin() {
 }
 
 async function login() {
+  if (loginBusy) return;
   const key = document.getElementById("keyInput").value.trim();
   const btn = document.getElementById("loginBtn");
   const loading = document.getElementById("loginLoading");
   if (!key) { showLogin("請輸入管理密碼"); return; }
+  loginBusy = true;
   btn.disabled = true;
   loading.style.display = "block";
   try {
@@ -343,6 +359,7 @@ async function login() {
   } catch (e) {
     showLogin("連線失敗，請稍後再試");
   } finally {
+    loginBusy = false;
     btn.disabled = false;
     loading.style.display = "none";
   }
@@ -362,10 +379,11 @@ function logout() {
 }
 
 async function loadData(silent) {
-  if (!adminKey) return;
+  if (!adminKey || loadBusy) return;
   const loading = document.getElementById("loading");
   const r = document.getElementById("loadResult");
   const btn = document.getElementById("refreshBtn");
+  loadBusy = true;
   btn.disabled = true;
   if (!silent) loading.style.display = "block";
   r.style.display = "none";
@@ -380,6 +398,7 @@ async function loadData(silent) {
   } catch (e) {
     r.className = "result error"; r.textContent = "連線失敗，請稍後再試"; r.style.display = "block";
   } finally {
+    loadBusy = false;
     btn.disabled = false;
     loading.style.display = "none";
   }
@@ -754,7 +773,10 @@ function analyzePrizeRows(rows) {
   const filledIds = [];
   rows.forEach(r => { if (r[0]) filledIds.push(r[0]); });
   const counts = {};
-  filledIds.forEach(id => { counts[id] = (counts[id] || 0) + 1; });
+  filledIds.forEach(id => {
+    const key = String(id).toUpperCase();
+    counts[key] = (counts[key] || 0) + 1;
+  });
   const duplicates = Object.keys(counts).filter(k => counts[k] > 1).sort();
   return {
     total: rows.length,
@@ -907,17 +929,12 @@ async function onPrizeFileSelected() {
 }
 
 async function postPrizeUpload(payload) {
-  const res = await fetch(SCRIPT_URL, {
+  const data = await fetchJson(SCRIPT_URL, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
     body: JSON.stringify(payload)
   });
-  const text = await res.text();
-  try {
-    return JSON.parse(text);
-  } catch (e) {
-    throw new Error("後端回應格式錯誤");
-  }
+  return data;
 }
 
 async function uploadPrizeList() {
@@ -977,7 +994,14 @@ function empIdText(v) {
     if (Math.abs(v - Math.round(v)) < 1e-9) return String(Math.round(v));
     return String(v);
   }
-  return String(v).replace(/^\uFEFF/, "").trim();
+  return String(v)
+    .replace(/^\uFEFF/, "")
+    .replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/\u3000/g, " ")
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, "")
+    .replace(/\u00A0/g, " ")
+    .trim()
+    .replace(/\s+/g, "");
 }
 
 function looksLikeEmpHeader(row) {
