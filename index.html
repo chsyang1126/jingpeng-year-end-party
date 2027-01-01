@@ -54,8 +54,8 @@
     </div>
   </div>
 
-  <a href="checkin.html?lang=zh" data-keep-lang="checkin.html" class="btn primary" data-i18n="goCheckin">現場報到</a>
-  <a href="query.html?lang=zh" data-keep-lang="query.html" class="btn" data-i18n="goQuery">查詢中獎</a>
+  <a href="checkin.html" data-keep-lang="checkin.html" class="btn primary" data-i18n="goCheckin">現場報到</a>
+  <a href="query.html" data-keep-lang="query.html" class="btn" data-i18n="goQuery">查詢中獎</a>
 </div>
 <script>
 /* ===== 多語系：中文 zh／ไทย th／English en／Tiếng Việt vi ===== */
@@ -183,7 +183,10 @@ const BACKEND_MSG = {
   "目前非報到時間（開放時段：當天 16:00 – 19:00）": { th: "ขณะนี้ไม่อยู่ในช่วงเวลาเช็กอิน (เปิดให้เช็กอินเวลา 16:00 – 19:00 น. ของวันจัดงาน)", en: "Check-in is not open right now (open 16:00 – 19:00 on the event day)", vi: "Hiện không trong thời gian điểm danh (mở từ 16:00 đến 19:00 ngày tổ chức)" },
   "找不到工作表：員工名單": { th: "ไม่พบชีตรายชื่อพนักงาน", en: "Employee list sheet not found", vi: "Không tìm thấy trang danh sách nhân viên" },
   "找不到員工名單": { th: "ไม่พบรายชื่อพนักงาน", en: "Employee list not found", vi: "Không tìm thấy danh sách nhân viên" },
-  "報到成功": { th: "เช็กอินสำเร็จ", en: "Check-in successful", vi: "Điểm danh thành công" }
+  "報到成功": { th: "เช็กอินสำเร็จ", en: "Check-in successful", vi: "Điểm danh thành công" },
+  "系統忙碌，請稍後再試": { th: "ระบบไม่ว่าง กรุณาลองใหม่อีกครั้ง", en: "The system is busy. Please try again.", vi: "Hệ thống đang bận, vui lòng thử lại." },
+  "報到失敗，請稍後再試": { th: "เช็กอินไม่สำเร็จ กรุณาลองใหม่อีกครั้ง", en: "Check-in failed. Please try again.", vi: "Điểm danh không thành công, vui lòng thử lại." },
+  "系統發生錯誤，請稍後再試": { th: "ระบบเกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง", en: "Something went wrong. Please try again.", vi: "Hệ thống gặp lỗi, vui lòng thử lại." }
 };
 function tMsg(m) {
   const s = String(m == null ? "" : m).trim();
